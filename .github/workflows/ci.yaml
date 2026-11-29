@@ -89,6 +89,11 @@ jobs:
       - name: Build
         run: pnpm build
 
+      # Root project only. Test-Packages typechecks each package after idl-decode generates the
+      # gitignored clients its specs import.
+      - name: Typecheck
+        run: pnpm exec tsc --noEmit
+
       - name: Generate build info
         if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
         run: pnpm build:info --skip-build .next/BUILD.fresh.md
@@ -102,7 +107,7 @@ jobs:
       # Fork PRs get a read-only token here, so build-info-comment.yaml posts the PR comment from this artifact.
       - name: Save bundle change report
         if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: build-info-comment
           path: .next/bundle-report.md
@@ -170,7 +175,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install package manager
-        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       # `pnpm audit` resolves the tree from pnpm-lock.yaml and queries the registry — no
       # `pnpm install`/node_modules needed, so this job skips install and caching entirely.
@@ -179,6 +184,24 @@ jobs:
       # pnpm-workspace.yaml rather than lowering this gate.
       - name: Audit dependencies
         run: pnpm audit:ci
+
+  # A frozen install does not compare catalog versions with the lockfile, so a catalog bump without a lockfile update passes CI on the old version.
+  Lockfile-Check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install package manager
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Re-resolve lockfile from manifests
+        run: pnpm install --lockfile-only --no-frozen-lockfile --ignore-scripts
+
+      - name: Fail when the committed lockfile differs
+        run: git diff --exit-code pnpm-lock.yaml
 
   Sitemap-Check:
     needs: read-nvmrc
@@ -264,7 +287,7 @@ jobs:
     # Without `always()`, GitHub skips this job when any job in `needs` fails.
     # A skipped required check does not block a merge, so the broken PR would merge.
     if: always()
-    needs: [read-nvmrc, Format-And-Lint, Build, Test-Packages, Specs-Shards, Security-Audit, Sitemap-Check]
+    needs: [read-nvmrc, Format-And-Lint, Build, Test-Packages, Specs-Shards, Security-Audit, Lockfile-Check, Sitemap-Check]
     runs-on: ubuntu-latest
     timeout-minutes: 5
 
