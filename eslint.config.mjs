@@ -322,8 +322,8 @@ export default tseslint.config(
     // subject to the rule. Remove a path once its titles have been migrated.
     {
         files: [
-            'app/entities/idl/model/converters/type-handlers/leaf-tuple-type-handler.spec.ts',
-            'app/entities/idl/model/converters/type-handlers/tuple-type-handlers.spec.ts',
+            'app/entities/idl/model/converters/type-handlers/leaf-tuple-type-handler.test.ts',
+            'app/entities/idl/model/converters/type-handlers/tuple-type-handlers.test.ts',
         ],
         rules: {
             'vitest/valid-title': 'off',
@@ -839,7 +839,6 @@ export default tseslint.config(
             'app/utils/cluster.ts',
             'app/utils/get-readable-title-from-address.ts',
             'app/utils/parseFeatureAccount.ts',
-            'app/utils/program-logs.ts',
             'app/utils/program-verification.tsx',
             'app/utils/verified-builds.tsx',
 
@@ -965,7 +964,6 @@ export default tseslint.config(
     {
         files: [
             // app/components (pre-FSD legacy)
-            'app/components/ProgramLogsCardBody.tsx',
             'app/components/account/AccountHeader.tsx',
             'app/components/account/AnchorAccountCard.tsx',
             'app/components/account/MetaplexNFTAttributesCard.tsx',

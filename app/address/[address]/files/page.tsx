@@ -1,3 +1,5 @@
+import { AddressTabContent } from '@/app/address/[address]/AddressTabContent';
+
 import MetaplexFilesPageClient from './page-client';
 
 type Props = Readonly<{
@@ -8,5 +10,9 @@ type Props = Readonly<{
 
 export default async function MetaplexFilesPage(props: Props) {
     const params = await props.params;
-    return <MetaplexFilesPageClient params={params} />;
+    return (
+        <AddressTabContent>
+            <MetaplexFilesPageClient params={params} />
+        </AddressTabContent>
+    );
 }

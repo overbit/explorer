@@ -63,17 +63,20 @@ function ManifestLoggedCard({
         const logMessages = transactionWithMeta?.meta?.logMessages;
         if (!logMessages || !transactionWithMeta) return [];
 
-        const programIds = transactionWithMeta.transaction.message.instructions.map(ix =>
-            ix.programId.toBase58(),
-        );
-        return extractEventsFromLogs(logMessages, node.index, programIds).map((payload): InstructionEvent => {
+        const programIds = transactionWithMeta.transaction.message.instructions.map(ix => ix.programId.toBase58());
+        return extractEventsFromLogs({
+            childIndex: node.childIndex,
+            index: node.index,
+            instructionProgramIds: programIds,
+            logs: logMessages,
+        }).map((payload): InstructionEvent => {
             const data = fromBase64(payload.data);
             const event = decodeManifestEvent(payload.data);
             return event
                 ? { kind: 'decoded', name: event.title, args: event.fields.map(manifestArg), data }
                 : { kind: 'unknown', data };
         });
-    }, [details, node.index]);
+    }, [details, node.childIndex, node.index]);
 
     return <ManifestCard node={node} decoded={decoded} events={events} />;
 }
