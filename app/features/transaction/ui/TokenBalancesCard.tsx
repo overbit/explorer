@@ -4,19 +4,19 @@ import ScaledUiAmountMultiplierTooltip from '@components/account/token-extension
 import { Address } from '@components/common/Address';
 import { BalanceDelta } from '@components/common/BalanceDelta';
 import { cn } from '@components/shared/utils';
-import { getChainId } from '@entities/token-info';
+import { fetchTokenInfosFromApi, getChainId } from '@entities/token-info';
 import { useTransactionDetails } from '@providers/transactions';
+import { invariant } from '@shared/lib/invariant';
 import { ParsedMessageAccount, PublicKey, TokenBalance } from '@solana/web3.js';
 import { Cluster } from '@utils/cluster';
 import { SignatureProps } from '@utils/index';
 import { BigNumber } from 'bignumber.js';
 import useSWRImmutable from 'swr/immutable';
 
-import { useScaledUiAmountForMint } from '@/app/providers/accounts/tokens';
+import { getAmountMultiplier, useScaledUiAmountMultiplier } from '@/app/providers/accounts/tokens';
 import { useCluster } from '@/app/providers/cluster';
 import { DataListCard, DataListRow } from '@/app/shared/ui/DataListCard';
 import { ROW_PADDING } from '@/app/shared/ui/spacing';
-import { getTokenInfos } from '@/app/utils/token-info';
 
 type TokenBalanceRow = {
     account: PublicKey;
@@ -60,7 +60,6 @@ export function TokenBalancesCardInner({ rows }: TokenBalancesCardInnerProps) {
     const { cluster, genesisHash } = useCluster();
     const mintKey = rows.map(r => r.mint).join(',');
 
-    // getTokenInfos needs a chainId, which only a genesisHash can derive on the Custom cluster.
     const canResolveSymbols = Boolean(mintKey) && Boolean(getChainId(cluster, genesisHash));
 
     const { data: tokenSymbols } = useSWRImmutable(
@@ -89,9 +88,14 @@ export function TokenBalancesCardInner({ rows }: TokenBalancesCardInnerProps) {
 type TokenSymbolsSwrKey = readonly ['token-balance-symbols', string, Cluster, string | undefined];
 
 async function fetchTokenSymbols([, mintKey, cluster, genesisHash]: TokenSymbolsSwrKey): Promise<Map<string, string>> {
-    const mints = mintKey.split(',').map(mint => new PublicKey(mint));
-    const tokens = await getTokenInfos(mints, cluster, genesisHash);
-    // getTokenInfos reports a failed request as undefined. Reading that as "no symbols" would cache
+    const mints = mintKey.split(',');
+    const tokens = await fetchTokenInfosFromApi({
+        addresses: mints,
+        cluster,
+        genesisHash,
+        includeOnChainFallback: true,
+    });
+    // fetchTokenInfosFromApi reports a failed request as undefined. Reading that as "no symbols" would cache
     // the fallback under an immutable key and pin it there for the session.
     if (!tokens) throw new Error(`Could not resolve token symbols for ${mints.length} mints`);
     return new Map(tokens.map(t => [t.address, t.symbol]));
@@ -114,9 +118,10 @@ function TokenBalanceRow({
     units: string;
     index: number;
 }) {
-    const [_, scaledUiAmountMultiplier] = useScaledUiAmountForMint(mint, balance);
-    const scaledBalance = new BigNumber(balance).multipliedBy(scaledUiAmountMultiplier).toString();
-    const scaledDelta = delta.multipliedBy(scaledUiAmountMultiplier);
+    const scaledUiAmountMultiplier = useScaledUiAmountMultiplier(mint);
+    const multiplier = getAmountMultiplier(scaledUiAmountMultiplier);
+    const scaledBalance = new BigNumber(balance).multipliedBy(multiplier).toString();
+    const scaledDelta = delta.multipliedBy(multiplier);
     const mintPubkey = new PublicKey(mint);
     const ownerPubkey = owner ? new PublicKey(owner) : undefined;
 
@@ -160,20 +165,19 @@ export function generateTokenBalanceRows(
     postTokenBalances: TokenBalance[],
     accounts: ParsedMessageAccount[],
 ): TokenBalanceRow[] {
-    const preBalanceMap: { [index: number]: TokenBalance } = {};
-    const postBalanceMap: { [index: number]: TokenBalance } = {};
+    const preBalanceMap = new Map<number, TokenBalance>();
+    const postBalanceMap = new Map<number, TokenBalance>();
 
-    preTokenBalances.forEach(balance => (preBalanceMap[balance.accountIndex] = balance));
-    postTokenBalances.forEach(balance => (postBalanceMap[balance.accountIndex] = balance));
+    preTokenBalances.forEach(balance => preBalanceMap.set(balance.accountIndex, balance));
+    postTokenBalances.forEach(balance => postBalanceMap.set(balance.accountIndex, balance));
 
     // Check if any pre token balances do not have corresponding
     // post token balances. If not, insert a post balance of zero
     // so that the delta is displayed properly
-    for (const index in preBalanceMap) {
-        const preBalance = preBalanceMap[index];
-        if (!postBalanceMap[index]) {
-            postBalanceMap[index] = {
-                accountIndex: Number(index),
+    for (const [index, preBalance] of preBalanceMap) {
+        if (!postBalanceMap.has(index)) {
+            postBalanceMap.set(index, {
+                accountIndex: index,
                 mint: preBalance.mint,
                 uiTokenAmount: {
                     amount: '0',
@@ -181,16 +185,16 @@ export function generateTokenBalanceRows(
                     uiAmount: null,
                     uiAmountString: '0',
                 },
-            };
+            });
         }
     }
 
     const rows: TokenBalanceRow[] = [];
 
-    for (const index in postBalanceMap) {
-        const { uiTokenAmount, accountIndex, mint, owner } = postBalanceMap[index];
-        const preBalance = preBalanceMap[accountIndex];
-        const account = accounts[accountIndex].pubkey;
+    for (const { uiTokenAmount, accountIndex, mint, owner } of postBalanceMap.values()) {
+        const preBalance = preBalanceMap.get(accountIndex);
+        const account = accounts.at(accountIndex)?.pubkey;
+        invariant(account, `account index ${accountIndex} out of range`);
 
         if (!uiTokenAmount.uiAmountString) {
             // uiAmount deprecation
@@ -208,7 +212,7 @@ export function generateTokenBalanceRows(
             }
 
             rows.push({
-                account: accounts[accountIndex].pubkey,
+                account,
                 accountIndex,
                 balance: '0',
                 delta: new BigNumber(-preBalanceUiAmountString),
@@ -217,7 +221,7 @@ export function generateTokenBalanceRows(
             });
 
             rows.push({
-                account: accounts[accountIndex].pubkey,
+                account,
                 accountIndex,
                 balance: postBalanceUiAmountString,
                 delta: new BigNumber(postBalanceUiAmountString),

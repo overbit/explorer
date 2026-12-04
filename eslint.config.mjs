@@ -1,7 +1,10 @@
 import eslintComments from '@eslint-community/eslint-plugin-eslint-comments';
+import sdl from '@microsoft/eslint-plugin-sdl';
 import vitest from '@vitest/eslint-plugin';
 import nextCoreWebVitals from 'eslint-config-next/core-web-vitals';
 import boundaries from 'eslint-plugin-boundaries';
+import noUnsanitized from 'eslint-plugin-no-unsanitized';
+import security from 'eslint-plugin-security';
 import simpleImportSort from 'eslint-plugin-simple-import-sort';
 import sortKeysFix from 'eslint-plugin-sort-keys-fix';
 import storybook from 'eslint-plugin-storybook';
@@ -64,7 +67,6 @@ const HOOKS_PENDING_CLIENT_ONLY = [
     'app/entities/idl/model/use-format-codama-idl.ts',
     'app/entities/idl/model/use-program-idl-names.ts',
     'app/entities/idl/model/use-program-idls.ts',
-    'app/entities/program-metadata/model/use-program-metadata-idl.tsx',
     'app/entities/slot-time/model/use-slot-time.ts',
     'app/entities/token-info/model/use-token-info.ts',
     'app/entities/transaction-data/model/use-resolved-instruction-names.ts',
@@ -95,6 +97,16 @@ const HOOKS_PENDING_CLIENT_ONLY = [
     'app/shared/lib/use-hydrated.ts',
     'app/shared/lib/use-reduced-motion.ts',
 ];
+
+// `recommended` of eslint-plugin-security only warns, and a warning does not fail CI.
+const SECURITY_RECOMMENDED_RULES = Object.fromEntries(
+    Object.keys(security.configs.recommended.rules).map(rule => [rule, 'error']),
+);
+
+// SDL's `recommended` cannot be spread: it registers its own `security` and `react` plugins under keys
+// this config already uses, so ESLint rejects the redefinition.
+const SDL_RECOMMENDED_RULES = Object.assign({}, ...sdl.configs.recommended.map(config => config.rules));
+const SDL_NODE_PLUGIN = sdl.configs.recommended.find(config => config.plugins?.n).plugins.n;
 
 // A hook is never a component, so it never needs to *be* a client boundary — and `'use client'` costs
 // it the only build-time guard available: a server caller of a directive-carrying module gets a
@@ -310,8 +322,8 @@ export default tseslint.config(
     // subject to the rule. Remove a path once its titles have been migrated.
     {
         files: [
-            'app/entities/idl/model/converters/type-handlers/leaf-tuple-type-handler.spec.ts',
-            'app/entities/idl/model/converters/type-handlers/tuple-type-handlers.spec.ts',
+            'app/entities/idl/model/converters/type-handlers/leaf-tuple-type-handler.test.ts',
+            'app/entities/idl/model/converters/type-handlers/tuple-type-handlers.test.ts',
         ],
         rules: {
             'vitest/valid-title': 'off',
@@ -350,15 +362,7 @@ export default tseslint.config(
 
     // Relax sort-keys in config/tooling files (not linted by next lint before)
     {
-        files: [
-            '*.config.*',
-            '**/*.mjs',
-            '**/*.cjs',
-            '.storybook/**',
-            'storybook-design/.storybook/**',
-            'scripts/**',
-            '.prettierrc.cjs',
-        ],
+        files: ['*.config.*', '**/*.mjs', '**/*.cjs', '.storybook/**', 'scripts/**', '.prettierrc.cjs'],
         rules: {
             'sort-keys-fix/sort-keys-fix': 'off',
         },
@@ -421,7 +425,6 @@ export default tseslint.config(
 
             // Storybook
             '.storybook/**',
-            'storybook-design/.storybook/**',
             '**/*.stories.[jt]s?(x)',
 
             // Generic config files (including nested ones, e.g. packages/*/vitest.config.ts)
@@ -578,6 +581,20 @@ export default tseslint.config(
         },
     },
 
+    // App code renders strings that program, token and IDL authors write on-chain. Such a string parsed as
+    // HTML can inject markup, and such a key, `constructor` for one, reads a member every object inherits.
+    {
+        files: ['app/**/*.[jt]s?(x)'],
+        ignores: TEST_AND_STORY_FILES,
+        plugins: { '@microsoft/sdl': sdl, n: SDL_NODE_PLUGIN, 'no-unsanitized': noUnsanitized, security },
+        rules: {
+            ...SDL_RECOMMENDED_RULES,
+            ...SECURITY_RECOMMENDED_RULES,
+            'no-unsanitized/method': 'error',
+            'no-unsanitized/property': 'error',
+        },
+    },
+
     // A `server.ts` barrel declares which exports are for server consumers; without the marker that
     // declaration is unenforced, and a client importer is only found at runtime. Universal code stays
     // reachable through the slice's `index.ts`.
@@ -604,17 +621,14 @@ export default tseslint.config(
     // logic to `shared/`).
     {
         files: [
-            // app/entities cross-entity / wrong-direction imports
-            'app/entities/nft/lib/get-metadata-json.ts',
-
             // app/features cross-feature imports
             'app/features/idl/interactive-idl/model/use-mainnet-confirmation.ts',
             'app/features/instruction-simulation/ui/SimulationCard.tsx',
-            'app/features/receipt/receipt-page.tsx',
+            'app/features/nftoken/ui/BaseNftokenTile.tsx',
+            'app/features/nftoken/ui/NftokenAccountSection.tsx',
             'app/features/stake/ui/StakeAccountSection.tsx',
             'app/features/transaction/ui/AccountDetailDrawer.tsx',
             'app/features/transaction/ui/AccountExpandedSections.tsx',
-            'app/features/transaction/ui/InstructionsSection.tsx',
             'app/features/transaction/ui/SummaryCard.tsx',
             'app/features/vote/ui/VoteAccountSection.tsx',
 
@@ -791,28 +805,19 @@ export default tseslint.config(
             'app/components/account/TokenHistoryCard.tsx',
             'app/components/account/UpgradeableLoaderAccountSection.tsx',
             'app/components/account/VerifiedBuildCard.tsx',
-            'app/components/account/history/TokenInstructionsCard.tsx',
             'app/components/account/history/TokenTransfersCard.tsx',
-            'app/components/account/nftoken/isNFTokenAccount.ts',
-            'app/components/account/nftoken/nftoken.ts',
             'app/components/account/sas/AttestationDataCard.tsx',
             'app/components/account/sas/SolanaAttestationCard.tsx',
             'app/components/account/token-extensions/ScaledUiAmountMultiplierTooltip.tsx',
             'app/components/block/BlockHistoryCard.tsx',
             'app/components/block/BlockRewardsCard.tsx',
-            'app/components/common/BaseInstructionCard.tsx',
-            'app/components/common/BaseRawParsedDetails.tsx',
             'app/components/common/Copyable.tsx',
             'app/components/common/InfoTooltip.tsx',
-            'app/components/common/InspectorInstructionCard.tsx',
             'app/components/common/NFTArt.tsx',
             'app/components/common/TableCardBody.tsx',
-            'app/components/common/TimestampToggle.tsx',
             'app/components/inspector/AccountsCard.tsx',
             'app/components/inspector/AddressTableLookupsCard.tsx',
             'app/components/inspector/AddressWithContext.tsx',
-            'app/components/inspector/InstructionsSection.tsx',
-            'app/components/instruction/ProgramEventsCard.tsx',
             'app/components/instruction/token/TokenDetailsCard.tsx',
             'app/components/shared/StatusBadge.tsx',
             'app/components/shared/account/ProgramHeader.tsx',
@@ -834,7 +839,6 @@ export default tseslint.config(
             'app/utils/cluster.ts',
             'app/utils/get-readable-title-from-address.ts',
             'app/utils/parseFeatureAccount.ts',
-            'app/utils/program-logs.ts',
             'app/utils/program-verification.tsx',
             'app/utils/verified-builds.tsx',
 
@@ -864,7 +868,6 @@ export default tseslint.config(
 
             // app/features (FSD features)
             'app/features/account/ui/AccountDownloadDropdown.tsx',
-            'app/features/cookie/lib/cookie.ts',
             'app/features/cookie/model/use-analytics-consent.ts',
             'app/features/cookie/ui/CookieConsent.tsx',
             'app/features/idl/formatted-idl/model/search.ts',
@@ -898,7 +901,6 @@ export default tseslint.config(
             'app/features/idl/ui/IdlSection.tsx',
             'app/features/metadata/mocks.ts',
             'app/features/metadata/model/useOffChainMetadata.ts',
-            'app/features/mpl-token-metadata/ui/MetaplexTokenMetadataDetailsCard.tsx',
             'app/features/nicknames/lib/nicknames.ts',
             'app/features/nicknames/model/use-nickname.ts',
             'app/features/receipt/__e2e__/receipt.e2e.ts',
@@ -962,19 +964,10 @@ export default tseslint.config(
     {
         files: [
             // app/components (pre-FSD legacy)
-            'app/components/ProgramLogsCardBody.tsx',
             'app/components/account/AccountHeader.tsx',
             'app/components/account/AnchorAccountCard.tsx',
             'app/components/account/MetaplexNFTAttributesCard.tsx',
-            'app/components/account/nftoken/nftoken-hooks.tsx',
-            'app/components/account/nftoken/nftoken-types.ts',
             'app/components/account/sas/AttestationDataCard.tsx',
-            'app/components/common/BaseInstructionCard.tsx',
-            'app/components/common/InspectorInstructionCard.tsx',
-            'app/components/inspector/InstructionsSection.tsx',
-            'app/components/instruction/ProgramEventsCard.tsx',
-            'app/components/instruction/bpf-upgradeable-loader/BpfUpgradeableLoaderDetailsCard.tsx',
-            'app/components/instruction/token/TokenDetailsCard.tsx',
 
             // app/providers (pre-FSD legacy)
             'app/providers/accounts/index.tsx',

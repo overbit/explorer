@@ -1,6 +1,10 @@
-import { NFTokenCollectionNFTGrid } from '@components/account/nftoken/NFTokenCollectionNFTGrid';
+import { NftokenCollectionGrid } from '@features/nftoken';
+import { isAddress } from '@solana/kit';
 import getReadableTitleFromAddress, { AddressPageMetadataProps } from '@utils/get-readable-title-from-address';
+import { notFound } from 'next/navigation';
 import { Metadata } from 'next/types';
+
+import { AddressTabContent } from '@/app/address/[address]/AddressTabContent';
 
 type Props = Readonly<{
     params: Promise<{
@@ -19,5 +23,11 @@ export async function generateMetadata(props: AddressPageMetadataProps): Promise
 export default async function NFTokenCollectionPage(props: Props) {
     const { address } = await props.params;
 
-    return <NFTokenCollectionNFTGrid collection={address} />;
+    if (!isAddress(address)) notFound();
+
+    return (
+        <AddressTabContent>
+            <NftokenCollectionGrid collection={address} />
+        </AddressTabContent>
+    );
 }

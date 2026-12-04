@@ -8,10 +8,6 @@ import { Logger } from '@/app/shared/lib/logger';
 
 import { GET } from '../route';
 
-vi.mock('@/app/shared/lib/logger', () => ({
-    Logger: { error: vi.fn(), panic: vi.fn(), warn: vi.fn() },
-}));
-
 const VALID_ADDRESS = 'B61SyRxF2b8JwSLZHgEUF6rtn6NUikkrK1EMEgP6nhXW';
 const fetchMock = vi.fn();
 vi.stubGlobal('fetch', fetchMock);
@@ -128,8 +124,8 @@ describe('Token Market Data API Route', () => {
         const r = await callRoute(VALID_ADDRESS);
         expect(r.status).toBe(502);
         expect(Logger.warn).toHaveBeenCalledWith('[api:token-market-data] Failed to parse upstream JSON', {
-            address: VALID_ADDRESS,
             sentry: true,
+            sentryExtras: { address: VALID_ADDRESS },
         });
     });
 
@@ -143,6 +139,24 @@ describe('Token Market Data API Route', () => {
     it('should return 500 when fetch throws', async () => {
         fetchMock.mockRejectedValueOnce(new Error('net'));
         expect((await callRoute(VALID_ADDRESS)).status).toBe(500);
+    });
+
+    it('should return 502 with short negative cache when the upstream connection times out', async () => {
+        const connectTimeoutError = Object.assign(new Error('Connect Timeout Error'), {
+            code: 'UND_ERR_CONNECT_TIMEOUT',
+        });
+        fetchMock.mockRejectedValueOnce(new TypeError('fetch failed', { cause: connectTimeoutError }));
+
+        const response = await callRoute(VALID_ADDRESS);
+
+        expect(response.status).toBe(502);
+        expect(await response.json()).toEqual({ error: 'Upstream connection failed' });
+        expect(response.headers.get('Cache-Control')).toBe('public, max-age=30, s-maxage=30');
+        expect(Logger.warn).toHaveBeenCalledWith('[api:token-market-data] Upstream connection failed', {
+            sentry: true,
+            sentryExtras: { address: VALID_ADDRESS },
+        });
+        expect(Logger.panic).not.toHaveBeenCalled();
     });
 
     it('should use the public API when COINGECKO_API_KEY is unset', async () => {

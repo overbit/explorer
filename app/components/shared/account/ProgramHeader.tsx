@@ -11,6 +11,7 @@ import { ProxiedImage } from '@features/metadata';
 import { useSecurityTxt } from '@features/security-txt';
 import { type UpgradeableLoaderAccountData } from '@providers/accounts';
 import { useCluster } from '@providers/cluster';
+import { getOwn } from '@shared/lib/object';
 import { PROGRAM_INFO_BY_ID } from '@utils/programs';
 import React from 'react';
 import { AlertCircle } from 'react-feather';
@@ -28,16 +29,16 @@ export function ProgramHeader({
 }) {
     const { securityTxt } = useSecurityTxt(address);
     const { url, cluster } = useCluster();
-    const { anchorIdl, programMetadataIdl } = useProgramIdls(address, url, cluster);
+    const { idls } = useProgramIdls(address, url, cluster);
     // Codama / modern Anchor names only; legacy Anchor top-level name is intentionally not shown.
-    const idlProgramName = buildProgramName([programMetadataIdl, anchorIdl]);
+    const idlProgramName = idls && buildProgramName(idls.map(({ idl }) => idl));
     const { programName, logo, version, selfReported } = ((): {
         programName: string;
         logo?: string;
         version?: string;
         selfReported?: boolean;
     } => {
-        const programInfo = PROGRAM_INFO_BY_ID[address];
+        const programInfo = getOwn(PROGRAM_INFO_BY_ID, address);
         const isTrustedProgram = programInfo && programInfo.deployments.includes(cluster);
         const trustedProgramName = isTrustedProgram ? programInfo.name : undefined;
         const namePlaceholder = 'Program Account';

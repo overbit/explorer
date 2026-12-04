@@ -49,10 +49,9 @@ export function AddressFromLookupTableWithContext({
         );
     } else if (typeof lookupTable === 'string') {
         return <div>Invalid Lookup Table</div>;
-    } else if (lookupTableIndex >= lookupTable.state.addresses.length) {
-        return <div>Invalid Lookup Table Index</div>;
     } else {
-        const pubkey = lookupTable.state.addresses[lookupTableIndex];
+        const pubkey = lookupTable.state.addresses.at(lookupTableIndex);
+        if (!pubkey) return <div>Invalid Lookup Table Index</div>;
         return (
             <div className={cn('flex flex-col', align === 'left' ? 'items-start' : 'items-end')}>
                 <Address pubkey={pubkey} link alignRight={align === 'right'} />
@@ -68,6 +67,7 @@ export function AddressWithContext({
     hideInfo = false,
     align = 'right',
     badges,
+    wrapLabel,
 }: {
     pubkey: PublicKey;
     validator?: AccountValidator;
@@ -75,10 +75,11 @@ export function AddressWithContext({
     align?: 'left' | 'right';
     // Optional content rendered directly under the address, before the account-info explanation.
     badges?: React.ReactNode;
+    wrapLabel?: boolean;
 }) {
     return (
-        <div className={cn('flex flex-col', align === 'left' ? 'items-start' : 'items-end')}>
-            <Address pubkey={pubkey} link alignRight={align === 'right'} />
+        <div className={cn('flex flex-col', align === 'left' ? 'items-start' : 'items-start md:items-end')}>
+            <Address pubkey={pubkey} link alignRight={align === 'right'} wrapLabel={wrapLabel} />
             {badges}
             {hideInfo ? null : <AccountInfo pubkey={pubkey} validator={validator} />}
         </div>

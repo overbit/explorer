@@ -1,18 +1,21 @@
 'use client';
 
-import ScaledUiAmountMultiplierTooltip from '@components/account/token-extensions/ScaledUiAmountMultiplierTooltip';
-import { Address } from '@components/common/Address';
 import { ErrorCard } from '@components/common/ErrorCard';
 import { LoadingCard } from '@components/common/LoadingCard';
-import { Signature } from '@components/common/Signature';
 import { TokenInstructionType, Transfer, TransferChecked } from '@components/instruction/token/types';
+import { fetchTokenInfoFromApi, getTokenInfoSwrKey } from '@entities/token-info';
 import { type TransactionWithMeta } from '@entities/transaction-data';
-import { useFetchAccountHistory } from '@features/transaction-history/model/use-fetch-account-history';
+import { getFailedSignatures } from '@features/transaction-history/lib/listed-signatures';
+import {
+    useEnableTransactionFetches,
+    useFetchAccountHistory,
+    useFetchUnfetchedTransactions,
+    useRetryFailedTransactions,
+} from '@features/transaction-history/model/use-fetch-account-history';
 import { isTokenProgramData, useAccountHistory } from '@providers/accounts';
-import { useScaledUiAmountForMint } from '@providers/accounts/tokens';
+import { toScaledUiAmountString, useScaledUiAmountMultiplier } from '@providers/accounts/tokens';
 import { FetchStatus } from '@providers/cache';
 import { useCluster } from '@providers/cluster';
-import { HistoryCardFooter, HistoryCardHeader } from '@shared/ui/HistoryCard';
 import { address as toAddress } from '@solana/kit';
 import { ParsedInstruction, PartiallyDecodedInstruction, PublicKey } from '@solana/web3.js';
 import { Cluster } from '@utils/cluster';
@@ -22,15 +25,14 @@ import React, { useMemo } from 'react';
 import { create } from 'superstruct';
 import useSWR from 'swr';
 
-import { Badge } from '@/app/components/shared/ui/badge';
 import { Logger } from '@/app/shared/lib/logger';
-import { RelativeTime } from '@/app/shared/RelativeTime';
-import { Card } from '@/app/shared/ui/Card';
-import { BaseTable } from '@/app/shared/ui/Table';
-import { getTokenInfo, getTokenInfoSwrKey } from '@/app/utils/token-info';
 
 import { getTransactionRows } from '../HistoryCardComponents';
+import { BaseTokenTransfersCard, type TokenTransferRowView } from './BaseTokenTransfersCard';
 import { extractMintDetails, MintDetails } from './common';
+
+// A page of transactions must fit in the getTransaction budget of one rate limit window.
+const PAGE_SIZE = 10;
 
 type IndexedTransfer = {
     index: number;
@@ -38,83 +40,23 @@ type IndexedTransfer = {
     transfer: Transfer | TransferChecked;
 };
 
-type TransferData = {
-    amountString: string;
-    blockTime: number | undefined;
-    childIndex?: number;
-    index: number;
-    signature: string;
-    statusClass: string;
-    statusText: string;
-    transfer: Transfer | TransferChecked;
-    units: string;
-};
-
 async function fetchTokenInfo([_, address, cluster, url]: ['get-token-info', string, Cluster, string]) {
-    return await getTokenInfo(new PublicKey(address), cluster, url);
-}
-
-function TransferRow({
-    data,
-    hasTimestamps,
-    tokenAddress,
-}: {
-    data: TransferData;
-    hasTimestamps: boolean;
-    tokenAddress: string | undefined;
-}) {
-    const { signature, blockTime, statusText, statusClass, transfer, index, childIndex, amountString, units } = data;
-    const [amountWithScaledUiAmountMultiplier, scaledUiAmountMultiplier] = useScaledUiAmountForMint(
-        tokenAddress,
-        amountString,
-    );
-
-    return (
-        <BaseTable.Row key={signature + index + (childIndex || '')}>
-            <BaseTable.Cell>
-                <Signature signature={signature} link />
-            </BaseTable.Cell>
-
-            {hasTimestamps && (
-                <BaseTable.Cell className="text-dk-gray-700">
-                    {blockTime && <RelativeTime date={blockTime * 1000} />}
-                </BaseTable.Cell>
-            )}
-
-            <BaseTable.Cell>
-                <Address pubkey={transfer.source} link />
-            </BaseTable.Cell>
-
-            <BaseTable.Cell>
-                <Address pubkey={transfer.destination} link />
-            </BaseTable.Cell>
-
-            <BaseTable.Cell>
-                {amountWithScaledUiAmountMultiplier} {units}
-                <ScaledUiAmountMultiplierTooltip
-                    rawAmount={amountString}
-                    scaledUiAmountMultiplier={scaledUiAmountMultiplier}
-                />
-            </BaseTable.Cell>
-
-            <BaseTable.Cell>
-                <Badge ui="dashkit" variant={statusClass as 'success' | 'warning'}>
-                    {statusText}
-                </Badge>
-            </BaseTable.Cell>
-        </BaseTable.Row>
-    );
+    return await fetchTokenInfoFromApi(new PublicKey(address), cluster, url);
 }
 
 export function TokenTransfersCard({ address }: { address: string }) {
     const { cluster, url } = useCluster();
     const pubkey = useMemo(() => new PublicKey(address), [address]);
     const history = useAccountHistory(address);
-    const fetchAccountHistory = useFetchAccountHistory();
-    const refresh = () => fetchAccountHistory(toAddress(address), true, true);
-    const loadMore = () => fetchAccountHistory(toAddress(address), true);
+    const fetchAccountHistory = useFetchAccountHistory(PAGE_SIZE);
+    const fetchUnfetchedTransactions = useFetchUnfetchedTransactions();
+    const retryFailedTransactions = useRetryFailedTransactions();
+    useEnableTransactionFetches(toAddress(address));
+    const refresh = () => fetchAccountHistory(toAddress(address), true);
+    const loadMore = () => fetchAccountHistory(toAddress(address));
     const swrKey = useMemo(() => getTokenInfoSwrKey(address, cluster, url), [address, cluster, url]);
     const { data: tokenInfo, isLoading: tokenInfoLoading } = useSWR(swrKey, fetchTokenInfo);
+    const scaledUiAmountMultiplier = useScaledUiAmountMultiplier(address);
 
     const transactionRows = React.useMemo(() => {
         if (history?.data?.fetched) {
@@ -123,19 +65,21 @@ export function TokenTransfersCard({ address }: { address: string }) {
         return [];
     }, [history]);
 
+    const filtered = Boolean(history?.data?.filtered);
     React.useEffect(() => {
-        if (!history || !history.data?.transactionMap?.size) {
+        if (history?.data && !filtered) {
+            fetchUnfetchedTransactions(toAddress(address));
+        } else {
             refresh();
         }
-    }, [address]); // eslint-disable-line react-hooks/exhaustive-deps
+    }, [address, filtered]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    const { allTransfers, hasTimestamps } = React.useMemo(() => {
+    const rows = React.useMemo(() => {
         const detailedHistoryMap = history?.data?.transactionMap || new Map<string, TransactionWithMeta>();
-        const hasTimestamps = transactionRows.some(element => element.blockTime);
         const mintMap = new Map<string, MintDetails>();
-        const allTransfers: TransferData[] = [];
+        const allTransfers: TokenTransferRowView[] = [];
 
-        transactionRows.forEach(({ signature, blockTime, statusText, statusClass }) => {
+        transactionRows.forEach(({ signature, blockTime, err }) => {
             const transactionWithMeta = detailedHistoryMap.get(signature);
             if (!transactionWithMeta) return;
 
@@ -182,18 +126,9 @@ export function TokenTransfersCard({ address }: { address: string }) {
             });
 
             transfers.forEach(({ transfer, index, childIndex }) => {
-                let units = 'Tokens';
+                // `undefined` while the token info loads: the card holds the symbol's place until it arrives.
+                const units = tokenInfo?.symbol || (tokenInfoLoading ? undefined : 'Tokens');
                 let amountString = '';
-
-                // Loading token info, just don't show units
-                if (tokenInfoLoading) {
-                    units = '';
-                }
-
-                // Loaded symbol, use it
-                if (tokenInfo?.symbol) {
-                    units = tokenInfo.symbol;
-                }
 
                 if ('tokenAmount' in transfer) {
                     amountString = transfer.tokenAmount.uiAmountString;
@@ -215,24 +150,22 @@ export function TokenTransfersCard({ address }: { address: string }) {
                 }
 
                 allTransfers.push({
-                    amountString,
+                    amount: toScaledUiAmountString(amountString, scaledUiAmountMultiplier),
                     blockTime: blockTime || undefined,
-                    childIndex,
-                    index,
+                    destination: transfer.destination,
+                    key: `${signature}:${index}:${childIndex ?? '-'}`,
+                    rawAmount: amountString,
+                    scaledUiAmountMultiplier,
                     signature,
-                    statusClass,
-                    statusText,
-                    transfer,
+                    source: transfer.source,
+                    status: err ? 'failed' : 'success',
                     units,
                 });
             });
         });
 
-        return {
-            allTransfers,
-            hasTimestamps,
-        };
-    }, [history, transactionRows, tokenInfo, pubkey, address, cluster, tokenInfoLoading]);
+        return allTransfers;
+    }, [history, transactionRows, tokenInfo, pubkey, address, cluster, tokenInfoLoading, scaledUiAmountMultiplier]);
 
     if (!history) {
         return null;
@@ -247,38 +180,24 @@ export function TokenTransfersCard({ address }: { address: string }) {
     }
 
     const fetching = history.status === FetchStatus.Fetching;
+    const failedCount = getFailedSignatures(history.data).length;
+
+    if (fetching && rows.length === 0) {
+        return <LoadingCard message="Loading token transfers" />;
+    }
+
     return (
-        <Card ui="dashkit">
-            <HistoryCardHeader
-                fetching={fetching}
-                refresh={() => refresh()}
-                title="Token Transfers"
-                analyticsSection="token_transfers_header"
-            />
-            <BaseTable ui="dashkit" variant="card" nowrap>
-                <BaseTable.Head>
-                    <BaseTable.Row>
-                        <BaseTable.HeaderCell className="text-dk-gray-700">Transaction Signature</BaseTable.HeaderCell>
-                        {hasTimestamps && <BaseTable.HeaderCell className="text-dk-gray-700">Age</BaseTable.HeaderCell>}
-                        <BaseTable.HeaderCell className="text-dk-gray-700">Source</BaseTable.HeaderCell>
-                        <BaseTable.HeaderCell className="text-dk-gray-700">Destination</BaseTable.HeaderCell>
-                        <BaseTable.HeaderCell className="text-dk-gray-700">Amount</BaseTable.HeaderCell>
-                        <BaseTable.HeaderCell className="text-dk-gray-700">Result</BaseTable.HeaderCell>
-                    </BaseTable.Row>
-                </BaseTable.Head>
-                <BaseTable.Body>
-                    {allTransfers.map(transferData => (
-                        <TransferRow
-                            key={transferData.signature + transferData.index + (transferData.childIndex || '')}
-                            data={transferData}
-                            hasTimestamps={hasTimestamps}
-                            tokenAddress={pubkey.toBase58()}
-                        />
-                    ))}
-                </BaseTable.Body>
-            </BaseTable>
-            <HistoryCardFooter fetching={fetching} foundOldest={history.data.foundOldest} loadMore={() => loadMore()} />
-        </Card>
+        <BaseTokenTransfersCard
+            rows={rows}
+            fetching={fetching}
+            failed={history.status === FetchStatus.FetchFailed}
+            foundOldest={history.data.foundOldest}
+            onRefresh={refresh}
+            onLoadMore={loadMore}
+            failedCount={failedCount}
+            transactionCount={transactionRows.length}
+            onRetry={() => retryFailedTransactions(toAddress(address))}
+        />
     );
 }
 
@@ -298,7 +217,7 @@ function getTransfer(
                 return create(instruction.parsed.info, Transfer);
             }
         } catch (error) {
-            if (cluster === Cluster.MainnetBeta) {
+            if (cluster === Cluster.Mainnet) {
                 Logger.error(error, {
                     signature,
                 });

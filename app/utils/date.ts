@@ -1,15 +1,14 @@
-import {
-    differenceInDays,
-    differenceInHours,
-    differenceInMinutes,
-    differenceInSeconds,
-    type Duration,
-    formatDistance,
-    formatDuration as formatDurationParts,
-    intervalToDuration,
-    type Locale,
-} from 'date-fns';
-import { enUS } from 'date-fns/locale';
+import { getOwn } from '@shared/lib/object';
+// Subpath imports: the `date-fns` and `date-fns/locale` barrels load every function and every locale.
+import type { Duration, Locale } from 'date-fns';
+import { differenceInDays } from 'date-fns/differenceInDays';
+import { differenceInHours } from 'date-fns/differenceInHours';
+import { differenceInMinutes } from 'date-fns/differenceInMinutes';
+import { differenceInSeconds } from 'date-fns/differenceInSeconds';
+import { formatDistance } from 'date-fns/formatDistance';
+import { formatDuration as formatDurationParts } from 'date-fns/formatDuration';
+import { intervalToDuration } from 'date-fns/intervalToDuration';
+import { enUS } from 'date-fns/locale/en-US';
 
 export function unixTimestampToMs(seconds: number): number {
     return seconds * 1000;
@@ -49,6 +48,15 @@ export function displayTimestampUtc(unixTimestamp: number, shortTimeZoneName = f
         timeZoneName: shortTimeZoneName ? 'short' : 'long',
     }).format(expireDate);
     return `${dateString} at ${timeString}`;
+}
+
+export function displayDateUtc(unixTimestampMs: number): string {
+    return new Intl.DateTimeFormat('en-US', {
+        day: 'numeric',
+        month: 'short',
+        timeZone: 'UTC',
+        year: 'numeric',
+    }).format(new Date(unixTimestampMs));
 }
 
 export function displayTimestampWithoutDate(unixTimestamp: number, shortTimeZoneName = true) {
@@ -143,7 +151,7 @@ const relativeLocale: Locale = {
             lessThanXMinutes: { one: '1 minute', other: '{{count}} minutes' },
             lessThanXSeconds: { one: '1 second', other: '{{count}} seconds' },
         };
-        const override = noLessThan[token];
+        const override = getOwn(noLessThan, token);
         if (!override) return enUS.formatDistance(token, count, options);
         const tpl = count === 1 ? override.one : override.other.replace('{{count}}', String(count));
         if (!options?.addSuffix) return tpl;

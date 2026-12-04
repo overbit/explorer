@@ -2,6 +2,8 @@ import { PublicKey } from '@solana/web3.js';
 import { NextResponse } from 'next/server';
 import { array, boolean, is, optional, string, type } from 'superstruct';
 
+import { isRetryableFetchError } from '@/app/shared/lib/errors';
+import { isTransientStatus } from '@/app/shared/lib/http-status';
 import {
     CACHE_HEADERS,
     ERROR_CACHE_HEADERS,
@@ -50,6 +52,11 @@ export async function GET(_request: Request, props: Params) {
         if (!response.ok) {
             if (response.status === 429) {
                 Logger.warn('[api:jupiter] Rate limit exceeded', { sentry: true });
+            } else if (isTransientStatus(response.status)) {
+                Logger.warn(`[api:jupiter] Upstream returned ${response.status}`, {
+                    sentry: true,
+                    sentryExtras: { mintAddress },
+                });
             } else if (response.status !== 404) {
                 Logger.panic(new Error(`Jupiter API error: ${response.status}`));
             }
@@ -62,7 +69,7 @@ export async function GET(_request: Request, props: Params) {
         const data = await response.json();
 
         if (!is(data, JupiterResponseSchema)) {
-            Logger.error(new Error('[api:jupiter] schema mismatch'), { mintAddress, sentry: true });
+            Logger.error(new Error('[api:jupiter] schema mismatch'), { sentry: true, sentryExtras: { mintAddress } });
             return NextResponse.json(
                 { error: 'Upstream schema mismatch' },
                 { headers: ERROR_CACHE_HEADERS, status: 502 },
@@ -73,10 +80,17 @@ export async function GET(_request: Request, props: Params) {
         return NextResponse.json({ verified: token?.isVerified === true }, { headers: CACHE_HEADERS });
     } catch (error) {
         if (isTimeoutError(error)) {
-            Logger.warn('[api:jupiter] Upstream request timed out', { mintAddress, sentry: true });
+            Logger.warn('[api:jupiter] Upstream request timed out', { sentry: true, sentryExtras: { mintAddress } });
             return NextResponse.json(
                 { error: 'Upstream request timed out' },
                 { headers: ERROR_CACHE_HEADERS, status: 504 },
+            );
+        }
+        if (isRetryableFetchError(error)) {
+            Logger.warn('[api:jupiter] Upstream connection failed', { sentry: true, sentryExtras: { mintAddress } });
+            return NextResponse.json(
+                { error: 'Upstream connection failed' },
+                { headers: ERROR_CACHE_HEADERS, status: 502 },
             );
         }
         Logger.panic(error instanceof Error ? error : new Error('Failed to fetch jupiter data'));

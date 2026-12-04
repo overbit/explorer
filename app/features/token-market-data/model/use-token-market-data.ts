@@ -25,7 +25,7 @@ type SwrKey = ['token-market-data', string];
 function getSwrKey(cluster: Cluster, address: string, enabled: boolean): SwrKey | null {
     // Allow null for SWR key.
     // eslint-disable-next-line unicorn/no-null
-    if (!enabled || cluster !== Cluster.MainnetBeta) return null;
+    if (!enabled || cluster !== Cluster.Mainnet) return null;
     return ['token-market-data', address];
 }
 
@@ -43,8 +43,8 @@ export async function fetchTokenMarketData([, address]: SwrKey): Promise<TokenMa
         const data = await response.json();
         if (!is(data, TokenMarketDataSchema)) {
             Logger.error(new Error('[token-market-data] Market data schema validation failed'), {
-                address,
                 sentry: true,
+                sentryExtras: { address },
             });
             return { status: TokenMarketDataStatus.FetchFailed };
         }
