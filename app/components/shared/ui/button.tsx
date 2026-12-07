@@ -29,11 +29,15 @@ const buttonVariants = cva([], {
         { class: 'h-6 gap-2 rounded px-2 !text-[11px] !font-normal [&_svg]:size-3', size: 'compact', ui: 'tw' },
         { class: 'h-9 gap-2 rounded px-2 text-xs [&_svg]:size-3', size: 'default', ui: 'tw' },
         { class: 'h-7 w-7 gap-2 rounded [&_svg]:size-3', size: 'icon', ui: 'tw' },
+        // Icon button that fits one line of text (20px leading plus its padding), e.g. per-row copy.
+        { class: 'h-6 w-6 gap-2 rounded [&_svg]:size-3', size: 'icon-sm', ui: 'tw' },
         { class: 'h-10 gap-2 rounded px-8 [&_svg]:size-3', size: 'lg', ui: 'tw' },
         { class: 'h-7 gap-2 rounded px-2 text-xs [&_svg]:size-3', size: 'sm', ui: 'tw' },
         // Toolbar action row (pairs with variant="quiet"): tighter box than `sm` so a bare
         // label + icon sits close to its neighbours without a fill to separate them.
         { class: 'h-7 gap-1.5 rounded px-0 text-sm font-normal [&_svg]:size-4', size: 'toolbar', ui: 'tw' },
+        // Text-height control inside a table row or a line of text (e.g. a size or a retry in a list row).
+        { class: 'h-auto gap-2 rounded px-0 py-0 text-sm [&_svg]:size-3.5', size: 'inline', ui: 'tw' },
         // Tall icon-over-label action tile (e.g. slideover footer actions).
         { class: 'h-16 flex-col gap-1 rounded-lg px-2 text-xs [&_svg]:size-4', size: 'tile', ui: 'tw' },
         { class: 'border-0 bg-accent text-gray-900 hover:bg-accent/90', ui: 'tw', variant: 'accent' },
@@ -43,10 +47,13 @@ const buttonVariants = cva([], {
             variant: 'compact',
         },
         {
-            class: 'border border-neutral-700 bg-neutral-900 text-neutral-50 shadow hover:bg-neutral-900/90',
+            class: 'border bg-neutral-900 text-neutral-50 shadow hover:bg-neutral-900/90',
             ui: 'tw',
             variant: 'default',
         },
+        // Border colour owned by the active toggle so only one colour is ever applied (no `!important`).
+        { active: false, class: 'border-neutral-700', ui: 'tw', variant: 'default' },
+        { active: true, class: 'border-accent', ui: 'tw', variant: 'default' },
         {
             // border-0 (here and below): UA buttons carry a 2px border and @tailwind base is skipped
             class: 'border-0 bg-red-500 text-neutral-50 shadow-sm hover:bg-red-500/90',
@@ -168,7 +175,7 @@ const buttonVariants = cva([], {
     },
     variants: {
         active: { false: '', true: '' },
-        size: { compact: '', default: '', icon: '', lg: '', sm: '', tile: '', toolbar: '' },
+        size: { compact: '', default: '', icon: '', 'icon-sm': '', inline: '', lg: '', sm: '', tile: '', toolbar: '' },
         ui: { dashkit: '', tw: '' },
         variant: {
             accent: '',

@@ -1,5 +1,6 @@
 import { AccountHeader } from '@components/account/AccountHeader';
-import { isTokenProgramData } from '@providers/accounts';
+import { isMetaplexNFT } from '@entities/nft';
+import { isTokenProgramData, useMintAccountInfo } from '@providers/accounts';
 import { type ComponentProps, useMemo } from 'react';
 
 import { TokenMarketData, useTokenMarketData } from '@/app/features/token-market-data';
@@ -18,34 +19,34 @@ export function Header({ address, account, tokenInfo, isTokenInfoLoading }: Head
         isTokenProgramData(parsedData) &&
         parsedData?.parsed.type === 'mint' &&
         isTokenMintByOwner(toKitAddress(account.owner), account.data.raw);
+    // An NFT mint is a token mint too, but verification and market data cover fungible tokens only.
+    const isNft = isMetaplexNFT(parsedData, useMintAccountInfo(address));
+    const showTokenPanel = !!isTokenMint && !isNft;
 
-    const marketData = useTokenMarketData(address, !!isTokenMint);
+    const marketData = useTokenMarketData(address, showTokenPanel);
 
     const verificationTarget: VerificationTarget = useMemo(
         () => ({
             address,
             isTokenMint: !!isTokenMint,
-            solflareVerified: tokenInfo && 'verified' in tokenInfo ? tokenInfo.verified : undefined,
         }),
-        [address, isTokenMint, tokenInfo],
+        [address, isTokenMint],
     );
 
     return (
-        <div className="mb-9 lg:mb-12">
-            <div className="flex flex-col items-start gap-4 pb-3 pt-2 lg:flex-row lg:items-end lg:justify-between lg:gap-1">
-                <AccountHeader
-                    address={address}
-                    account={account}
-                    tokenInfo={tokenInfo}
-                    isTokenInfoLoading={isTokenInfoLoading}
-                />
-                {isTokenMint && (
-                    <div className="flex w-full flex-col gap-1 sm:items-start sm:gap-2 md:w-auto md:flex-row">
-                        <TokenVerificationBadge target={verificationTarget} isTokenInfoLoading={isTokenInfoLoading} />
-                        <TokenMarketData marketData={marketData} />
-                    </div>
-                )}
-            </div>
-        </div>
+        <header className="mb-3 flex flex-col items-start gap-4 py-6 lg:flex-row lg:items-end lg:justify-between lg:gap-1">
+            <AccountHeader
+                address={address}
+                account={account}
+                tokenInfo={tokenInfo}
+                isTokenInfoLoading={isTokenInfoLoading}
+            />
+            {showTokenPanel && (
+                <div className="flex w-full flex-col gap-1 sm:items-start sm:gap-2 md:w-auto md:flex-row">
+                    <TokenVerificationBadge target={verificationTarget} isTokenInfoLoading={isTokenInfoLoading} />
+                    <TokenMarketData marketData={marketData} />
+                </div>
+            )}
+        </header>
     );
 }

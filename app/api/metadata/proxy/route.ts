@@ -1,3 +1,4 @@
+import { getOwn } from '@shared/lib/object';
 import { NextResponse } from 'next/server';
 
 import { Logger } from '@/app/shared/lib/logger';
@@ -39,7 +40,7 @@ export async function GET(request: Request) {
     // The kernel never sees a hostname that wasn't pre-validated.
     try {
         const [error, resource] = await fetchResource(parsedUri.href, {
-            headers: new Headers({ 'Content-Type': 'application/json; charset=utf-8', 'User-Agent': USER_AGENT }),
+            headers: new Headers({ 'User-Agent': USER_AGENT }),
             size: MAX_SIZE,
             timeout: TIMEOUT,
         });
@@ -105,5 +106,5 @@ function respondWithError(status: StatusCode, retryAfter?: string) {
     // so ProxiedImage's on-error reason probe re-reads the status from cache
     // rather than re-invoking the proxy. Browser-only and short-lived by design.
     const headers = retryAfter ? { ...ERROR_CACHE_HEADERS, 'Retry-After': retryAfter } : ERROR_CACHE_HEADERS;
-    return NextResponse.json({ error: STATUS_MESSAGES[status] }, { headers, status });
+    return NextResponse.json({ error: getOwn(STATUS_MESSAGES, status) }, { headers, status });
 }

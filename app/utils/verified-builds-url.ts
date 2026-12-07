@@ -1,5 +1,30 @@
+import { stripWebScheme } from '@shared/lib/url';
+
+import { Cluster } from './cluster';
+
 // Canonical docs link for verified builds, shared by every card that explains the feature.
 export const VERIFIED_BUILDS_GUIDE_URL = 'https://solana.com/developers/guides/advanced/verified-builds';
+
+const OSEC_REGISTRY_URL = 'https://verify.osec.io';
+const OSEC_DEVNET_REGISTRY_URL = 'https://verify-devnet.osec.io';
+
+// OSEC hosts a separate verified-builds registry per cluster; Testnet/Custom have none. Kept in this
+// React-free module so server routes (e.g. the account OG image) can read it without pulling the SWR/
+// web3.js graph in `verified-builds.tsx`.
+export function getOsecRegistryUrl(cluster: Cluster): string | undefined {
+    switch (cluster) {
+        case Cluster.Mainnet:
+            return OSEC_REGISTRY_URL;
+        case Cluster.Devnet:
+            return OSEC_DEVNET_REGISTRY_URL;
+        default:
+            return undefined;
+    }
+}
+
+export function supportsVerifiedBuilds(cluster: Cluster): boolean {
+    return getOsecRegistryUrl(cluster) !== undefined;
+}
 
 // Strip `.git` from clone URLs so `<repo>/tree/<sha>` deep-links resolve on GitHub.
 export function normalizeRepoUrl(repoUrl: string | undefined): string | undefined {
@@ -38,9 +63,7 @@ export function trimTrailingSlashes(value: string): string {
 // Compact, readable repository label: drop the scheme and any trailing slash or `.git`. Display only
 // — the clickable href is still built from the full URL via composeOnchainRepoUrl.
 export function repoLabel(repository: string): string {
-    let label = trimTrailingSlashes(repository);
-    if (label.startsWith('https://')) label = label.slice('https://'.length);
-    else if (label.startsWith('http://')) label = label.slice('http://'.length);
+    let label = stripWebScheme(trimTrailingSlashes(repository));
     if (label.endsWith('.git')) label = label.slice(0, -'.git'.length);
     return label;
 }

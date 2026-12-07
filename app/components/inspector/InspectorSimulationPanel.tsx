@@ -6,18 +6,20 @@
 // column react to the same run.
 import { CollapsibleSection } from '@components/shared/ui/collapsible-section';
 import { cn } from '@components/shared/utils';
-import { useCluster } from '@providers/cluster';
+import { ProgramLogs } from '@entities/program-logs';
 import type { VersionedMessage } from '@solana/web3.js';
 import React from 'react';
 
-import { ProgramLogsCardBody } from '@/app/components/ProgramLogsCardBody';
 import { Badge } from '@/app/components/shared/ui/badge';
 import { type SimulationState } from '@/app/features/instruction-simulation/model/use-simulation';
 import { useSimulationInstructionNames } from '@/app/features/instruction-simulation/model/use-simulation-instruction-names';
+import { useSimulationLogRows } from '@/app/features/instruction-simulation/model/use-simulation-log-rows';
 import { BaseSimulatorCUProfilingCard } from '@/app/features/instruction-simulation/ui/BaseSimulatorCUProfilingCard';
 import { LastSimulatedAt } from '@/app/features/instruction-simulation/ui/LastSimulatedAt';
 import { SIM_ZONE_STYLE } from '@/app/features/instruction-simulation/ui/sim-zone-style';
 import { SimulateButton } from '@/app/features/instruction-simulation/ui/SimulateButton';
+
+import { simulationFailureMessage } from './simulation-changes';
 
 function SimulatedTitle({ children }: { children: React.ReactNode }) {
     return (
@@ -30,13 +32,12 @@ function SimulatedTitle({ children }: { children: React.ReactNode }) {
     );
 }
 
-// Card surface for the simulation-derived blocks (Logs / CU profiling): the dashkit card OUTLINE with no
-// filled backing — border only, transparent inside. The page container remaps
-// `border-dk-card-outline-dark` → `border-outer-space-800`, so this matches the other outlines.
-const OUTLINE_ONLY_CARD = 'rounded-lg border border-solid border-dk-card-outline-dark';
+const OUTLINE_ONLY_CARD = 'rounded-lg border border-solid border-outer-space-800';
 
-// Empty state for a Logs / CU profiling card before a simulation has run: the card exists so its tab has
-// a scroll target. The Simulate button is revealed on hover/focus of the enclosing card (the `group`).
+const NO_LOGS_HINT = 'The simulation produced no logs.';
+
+// Empty state for a Logs / CU profiling card with no simulation logs to show: the card exists so its tab
+// has a scroll target. The Simulate button is revealed on hover/focus of the enclosing card (the `group`).
 function SimEmptyHint({ children, simulation }: { children: React.ReactNode; simulation: SimulationState }) {
     return (
         <div className="flex items-center justify-between gap-3 px-3 py-4 text-left text-sm text-outer-space-300">
@@ -57,17 +58,17 @@ export function InspectorSimulationPanel({
     simulation: SimulationState;
     message: VersionedMessage;
 }) {
-    const { cluster, url } = useCluster();
-
     const result = simulation.status === 'done' ? simulation.result : undefined;
-    const logs = result?.logs;
-    const hasLogs = !!logs?.length;
+    const failureMessage = simulationFailureMessage(simulation);
 
     // Lookup-table-resolved keys only exist once the simulation has run, so naming waits for them.
-    const { instructions: namedInstructions, unresolvable } = useSimulationInstructionNames({
+    const instructionNames = useSimulationInstructionNames({
         accountKeys: result?.accountKeys,
         message,
     });
+    const { instructions: namedInstructions, unresolvable } = instructionNames;
+
+    const logRows = useSimulationLogRows(result, instructionNames);
 
     return (
         <div className="flex flex-col space-y-9 lg:space-y-12">
@@ -95,13 +96,13 @@ export function InspectorSimulationPanel({
                         <SimulateButton simulation={simulation} className="px-4" />
                         <LastSimulatedAt simulation={simulation} />
                     </div>
-                    {simulation.status === 'error' && (
+                    {failureMessage && (
                         // Full-bleed to the card edges (negative margins cancel the card padding, incl. the
                         // bottom so it reaches the rounded corner). A top border draws the full-width divider;
                         // below it sits the failure text.
                         <div className="-mx-4 -mb-4 mt-1 border-0 border-t border-solid border-outer-space-800 px-4 py-3 lg:-mx-6 lg:-mb-6 lg:mt-3 lg:px-6">
                             <span className="text-sm text-white">Simulation Failure:</span>
-                            <span className="ml-2 break-all text-sm text-yellow-500">{simulation.error}</span>
+                            <span className="ml-2 break-all text-sm text-yellow-500">{failureMessage}</span>
                         </div>
                     )}
                 </div>
@@ -112,27 +113,21 @@ export function InspectorSimulationPanel({
                 only added once real content is in the card. */}
             <div id="logs">
                 <CollapsibleSection
-                    title={hasLogs ? <SimulatedTitle>Logs</SimulatedTitle> : 'Logs'}
-                    className={cn(OUTLINE_ONLY_CARD, !hasLogs && 'group')}
+                    title={logRows ? <SimulatedTitle>Logs</SimulatedTitle> : 'Logs'}
+                    className={cn(OUTLINE_ONLY_CARD, !logRows && 'group')}
                 >
-                    {hasLogs ? (
-                        <ProgramLogsCardBody
-                            message={message}
-                            logs={logs}
-                            cluster={cluster}
-                            url={url}
-                            density="dense"
-                        />
+                    {logRows ? (
+                        <ProgramLogs rows={logRows} instructions={namedInstructions} density="dense" />
                     ) : (
                         <SimEmptyHint simulation={simulation}>
-                            Run the simulation to view the program logs.
+                            {result ? NO_LOGS_HINT : 'Run the simulation to view the program logs.'}
                         </SimEmptyHint>
                     )}
                 </CollapsibleSection>
             </div>
 
             <div id="cu-profiling">
-                {result && logs ? (
+                {result?.logs ? (
                     <CollapsibleSection
                         title={<SimulatedTitle>CU profiling</SimulatedTitle>}
                         className={OUTLINE_ONLY_CARD}
@@ -146,17 +141,18 @@ export function InspectorSimulationPanel({
                         ) : (
                             <BaseSimulatorCUProfilingCard
                                 instructions={namedInstructions}
-                                logs={logs}
+                                logs={result.logs}
+                                outcome={result.outcome}
                                 unitsConsumed={result.unitsConsumed}
-                                cluster={cluster}
-                                epoch={result.epoch}
                                 headerless
                             />
                         )}
                     </CollapsibleSection>
                 ) : (
                     <CollapsibleSection title="CU profiling" className={cn(OUTLINE_ONLY_CARD, 'group')}>
-                        <SimEmptyHint simulation={simulation}>Run the simulation to view CU profiling.</SimEmptyHint>
+                        <SimEmptyHint simulation={simulation}>
+                            {result ? NO_LOGS_HINT : 'Run the simulation to view CU profiling.'}
+                        </SimEmptyHint>
                     </CollapsibleSection>
                 )}
             </div>

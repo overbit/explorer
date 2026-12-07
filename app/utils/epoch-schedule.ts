@@ -1,3 +1,5 @@
+import { getOwn } from '@shared/lib/object';
+
 import { Cluster } from '@/app/utils/cluster';
 
 const MINIMUM_SLOT_PER_EPOCH = BigInt(32);
@@ -93,7 +95,7 @@ interface ComputeUnitConfigEntry {
     readonly maxComputeUnits: number;
     /** When the configuration becomes active on each cluster */
     readonly activations: {
-        readonly [Cluster.MainnetBeta]: number;
+        readonly [Cluster.Mainnet]: number;
         readonly [Cluster.Devnet]: number;
         readonly [Cluster.Testnet]: number;
     };
@@ -106,7 +108,7 @@ interface ComputeUnitConfigEntry {
 const COMPUTE_UNIT_CONFIGS: readonly ComputeUnitConfigEntry[] = [
     {
         activations: {
-            [Cluster.MainnetBeta]: 0,
+            [Cluster.Mainnet]: 0,
             [Cluster.Devnet]: 0,
             [Cluster.Testnet]: 0,
         },
@@ -114,7 +116,7 @@ const COMPUTE_UNIT_CONFIGS: readonly ComputeUnitConfigEntry[] = [
     },
     {
         activations: {
-            [Cluster.MainnetBeta]: 770,
+            [Cluster.Mainnet]: 770,
             [Cluster.Devnet]: 857,
             [Cluster.Testnet]: 764,
         },
@@ -124,7 +126,7 @@ const COMPUTE_UNIT_CONFIGS: readonly ComputeUnitConfigEntry[] = [
     },
     {
         activations: {
-            [Cluster.MainnetBeta]: 822,
+            [Cluster.Mainnet]: 822,
             [Cluster.Devnet]: 915,
             [Cluster.Testnet]: 812,
         },
@@ -134,7 +136,7 @@ const COMPUTE_UNIT_CONFIGS: readonly ComputeUnitConfigEntry[] = [
     },
     {
         activations: {
-            [Cluster.MainnetBeta]: 1009,
+            [Cluster.Mainnet]: 1009,
             [Cluster.Devnet]: 1100,
             [Cluster.Testnet]: 983,
         },
@@ -162,7 +164,7 @@ export function getMaxComputeUnitsInBlock({ epoch = 0n, cluster }: { epoch?: big
     let highestActivationEpoch = -1;
 
     for (const config of COMPUTE_UNIT_CONFIGS) {
-        const activationEpoch = config.activations[cluster];
+        const activationEpoch = getOwn(config.activations, cluster);
         // `>=` so that when several configs share an activation epoch on a cluster, the latest one wins.
         if (activationEpoch <= epochNumber && activationEpoch >= highestActivationEpoch) {
             applicableConfig = config;

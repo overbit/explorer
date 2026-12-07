@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
 
+import { isRetryableFetchError } from '@/app/shared/lib/errors';
+import { ERROR_CACHE_HEADERS } from '@/app/shared/lib/http-utils';
 import { Logger } from '@/app/shared/lib/logger';
 
 type Params = {
@@ -47,12 +49,11 @@ export async function GET(_request: Request, props: Params) {
                             Token: process.env.PING_API_KEY || '',
                         },
                     },
-                ),
+                ).then(response => ({ interval, response })),
             ),
         );
-        const data: { [interval: number]: ValidatorsAppPingStats[] } = {};
-        await Promise.all(
-            responses.map(async (response, index) => {
+        const entries = await Promise.all(
+            responses.map(async ({ interval, response }): Promise<[number, ValidatorsAppPingStats[]]> => {
                 if (!response.ok) {
                     await response.text().catch(() => undefined); // drain body to release socket
                     throw new Error(`Upstream API error: ${response.status} ${response.statusText}`);
@@ -63,13 +64,20 @@ export async function GET(_request: Request, props: Params) {
                     throw new Error('Upstream API returned non-array payload');
                 }
 
-                const interval = PING_INTERVALS[index];
-                data[interval] = payload as ValidatorsAppPingStats[];
+                return [interval, payload as ValidatorsAppPingStats[]];
             }),
         );
+        const data: { [interval: number]: ValidatorsAppPingStats[] } = Object.fromEntries(entries);
 
         return NextResponse.json(data, { headers: CACHE_HEADERS });
     } catch (error) {
+        if (isRetryableFetchError(error)) {
+            Logger.warn('[api:ping] Upstream connection failed', { sentry: true });
+            return NextResponse.json(
+                { error: 'Upstream connection failed' },
+                { headers: ERROR_CACHE_HEADERS, status: 502 },
+            );
+        }
         const wrappedError = new Error('Ping API error', { cause: error });
         Logger.panic(wrappedError);
         return NextResponse.json(

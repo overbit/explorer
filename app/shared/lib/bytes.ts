@@ -1,3 +1,5 @@
+import { getOwn } from '@shared/lib/object';
+import type { ReadonlyUint8Array } from '@solana/kit';
 import type BN from 'bn.js';
 
 /**
@@ -33,8 +35,9 @@ export function readU64LE(data: Uint8Array, offset: number): bigint {
 }
 
 export function readU8(data: Uint8Array, offset: number): number {
-    if (offset >= data.length) throw new RangeError(`readU8: offset ${offset} out of bounds (length ${data.length})`);
-    return data[offset];
+    const value = getOwn(data, offset);
+    if (value === undefined) throw new RangeError(`readU8: offset ${offset} out of bounds (length ${data.length})`);
+    return value;
 }
 
 /**
@@ -45,7 +48,7 @@ export function toLeBytes(value: number, size: number): Uint8Array {
     const bytes = new Uint8Array(size);
     let remaining = BigInt(value);
     for (let i = 0; i < size; i++) {
-        bytes[i] = Number(remaining & 0xffn);
+        bytes.set([Number(remaining & 0xffn)], i);
         remaining >>= 8n;
     }
     return bytes;
@@ -64,7 +67,7 @@ const toCharCode = (c: string): number => c.charCodeAt(0);
  * Avoids String.fromCharCode(...bytes) spread which overflows the call stack
  * for inputs larger than ~65K bytes (V8 argument count limit).
  */
-const fromCharCode = (bytes: Uint8Array): string => Array.from(bytes, b => String.fromCharCode(b)).join('');
+const fromCharCode = (bytes: ReadonlyUint8Array): string => Array.from(bytes, b => String.fromCharCode(b)).join('');
 
 /**
  * Decode base64 string to Uint8Array
@@ -83,7 +86,7 @@ export function fromBase64(base64: string): Uint8Array {
  * Encode Uint8Array to base64 string
  * Replaces: buffer.toString('base64')
  */
-export function toBase64(bytes: Uint8Array): string {
+export function toBase64(bytes: ReadonlyUint8Array): string {
     // Use native Uint8Array.prototype.toBase64 when available (Chrome 133+, Firefox 133+, Safari 18.2+)
     if ('toBase64' in Uint8Array.prototype) {
         return (Uint8Array.prototype.toBase64 as () => string).call(bytes);
@@ -134,7 +137,7 @@ export function fromHex(hex: string): Uint8Array {
 /**
  * Fallback for toHex when native API is not available.
  */
-const toHexFallback = (bytes: ByteArray): string => {
+const toHexFallback = (bytes: ReadonlyUint8Array): string => {
     let hex = '';
     bytes.forEach(b => {
         hex += b.toString(16).padStart(2, '0');
@@ -159,7 +162,7 @@ export function toBuffer(bytes: ByteArray): Buffer {
  * Native API available in Chrome 133+, Firefox 133+, Safari 18.2+
  * @see https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Uint8Array/toHex
  */
-export function toHex(bytes: ByteArray): string {
+export function toHex(bytes: ReadonlyUint8Array): string {
     // Use native Uint8Array.prototype.toHex when available (Chrome 133+, Firefox 133+, Safari 18.2+)
     if ('toHex' in Uint8Array.prototype) {
         return (Uint8Array.prototype.toHex as () => string).call(bytes);
@@ -206,7 +209,7 @@ export function writeUint32LE(bytes: Uint8Array, value: number, offset: number):
  * Replaces: buffer.readUInt8(offset)
  */
 export function readUint8(bytes: Uint8Array, offset: number): number {
-    return bytes[offset] ?? 0;
+    return getOwn(bytes, offset) ?? 0;
 }
 
 /**
@@ -256,8 +259,8 @@ export function equals(a: Uint8Array, b: Uint8Array): boolean {
         return false;
     }
 
-    for (let i = 0; i < a.byteLength; i++) {
-        if (a[i] !== b[i]) {
+    for (const [i, byte] of a.entries()) {
+        if (byte !== b.at(i)) {
             return false;
         }
     }
@@ -274,8 +277,8 @@ export function startsWith(data: Uint8Array, prefix: Uint8Array): boolean {
         return false;
     }
 
-    for (let i = 0; i < prefix.length; i++) {
-        if (data[i] !== prefix[i]) {
+    for (const [i, byte] of prefix.entries()) {
+        if (data.at(i) !== byte) {
             return false;
         }
     }
@@ -303,8 +306,8 @@ export function indexOf(haystack: Uint8Array, needle: string | Uint8Array): numb
     }
 
     outer: for (let i = 0; i <= haystack.length - pattern.length; i++) {
-        for (let j = 0; j < pattern.length; j++) {
-            if (haystack[i + j] !== pattern[j]) {
+        for (const [j, byte] of pattern.entries()) {
+            if (haystack[i + j] !== byte) {
                 continue outer;
             }
         }

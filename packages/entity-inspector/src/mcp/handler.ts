@@ -56,11 +56,22 @@ export function createMcpRequestHandler(config: EntityInspectorConfig): McpReque
     };
     const { wrapServer } = config;
     return async request => {
+        if (request.method !== 'POST') {
+            return Response.json(
+                { error: { code: -32000, message: 'Method not allowed.' }, id: null, jsonrpc: '2.0' },
+                { headers: { Allow: 'POST' }, status: 405 },
+            );
+        }
         const baseServer = createMcpServer(dependencies);
         const server = wrapServer ? wrapServer(baseServer) : baseServer;
         const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
         try {
             await server.connect(transport);
+            // Set after connect, so this handler replaces the onerror that connect and wrapServer set.
+            // oxlint-disable-next-line unicorn/prefer-add-event-listener -- the MCP transport has no addEventListener
+            transport.onerror = error => {
+                logger.info(ns('client request rejected'), { error: toLoggedError(error) });
+            };
             return await transport.handleRequest(request);
         } finally {
             await transport

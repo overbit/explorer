@@ -1,5 +1,6 @@
 'use client';
 
+import { getOwn } from '@shared/lib/object';
 import * as React from 'react';
 import { CheckCircle, ChevronDown, Copy, Star, XCircle } from 'react-feather';
 
@@ -175,16 +176,15 @@ export function Timestamp({ unixTimestamp, display = 'utc', children, referenceM
                 <button
                     type="button"
                     className={cn(
-                        'inline-flex cursor-pointer items-start gap-1 border-0 bg-transparent p-0 text-left leading-snug',
-                        // Force our standard (non-mono) font and whole-word wrapping even inside a font-mono/break-all cell.
+                        'inline-flex cursor-pointer items-start gap-1 border-0 bg-transparent p-0 leading-snug [text-align:inherit]',
                         'break-normal font-[family-name:var(--explorer-default-font)]',
                         'text-neutral-200 hover:text-white',
                         focusRing,
                         className,
                     )}
                 >
-                    <time dateTime={dateTime} className="min-w-0">
-                        {children ?? labels[effective]}
+                    <time dateTime={dateTime} className={cn('min-w-0', !children && 'tabular-nums')}>
+                        {children ?? getOwn(labels, effective)}
                     </time>
                     <ChevronDown size={14} className="mt-0.5 shrink-0 text-neutral-500" />
                 </button>

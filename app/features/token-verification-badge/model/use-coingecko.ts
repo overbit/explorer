@@ -29,7 +29,7 @@ function getCoinGeckoSwrKey(
 ): CoinGeckoSwrKey | null {
     // SWR treats a null key as "skip fetch" — only fetch for a visible mainnet token mint.
     // eslint-disable-next-line unicorn/no-null
-    if (!enabled || !isTabVisible || cluster !== Cluster.MainnetBeta) return null;
+    if (!enabled || !isTabVisible || cluster !== Cluster.Mainnet) return null;
     return ['coingecko', address];
 }
 
@@ -46,8 +46,8 @@ export async function fetchCoinGeckoVerification([, address]: CoinGeckoSwrKey): 
         const data = await response.json();
         if (!is(data, CoinGeckoResultSchema)) {
             Logger.error(new Error('[coingecko-verification] CoinGecko schema validation failed'), {
-                address,
                 sentry: true,
+                sentryExtras: { address },
             });
             return { status: CoingeckoStatus.FetchFailed, verified: false };
         }

@@ -12,6 +12,7 @@ import {
     isBlockTransaction,
 } from '@entities/block-data';
 import { estimateRequestedComputeUnits } from '@entities/compute-unit';
+import { getLoggedComputeUnits, parseProgramLogs } from '@entities/program-logs';
 import {
     type HistoryStatus,
     isHistoryStatus,
@@ -20,13 +21,13 @@ import {
     STATUS_VALUES,
 } from '@features/transaction-history/lib/history-filters';
 import { useCluster } from '@providers/cluster';
+import { getOwn } from '@shared/lib/object';
 import {
     type Address as KitAddress,
     address,
     type Signature as KitSignature,
     type TransactionVersion,
 } from '@solana/kit';
-import { parseProgramLogs } from '@utils/program-logs';
 import { displayAddress } from '@utils/tx';
 import Link from 'next/link';
 import { ReadonlyURLSearchParams, usePathname, useRouter, useSearchParams } from 'next/navigation';
@@ -47,7 +48,9 @@ import { Button } from '@/app/components/shared/ui/button';
 import { Dropdown, DropdownItem, DropdownMenu, DropdownToggle } from '@/app/components/shared/ui/dropdown';
 import { Input } from '@/app/components/shared/ui/input';
 import { invariant } from '@/app/shared/lib/invariant';
+import { isSortDirection } from '@/app/shared/lib/sort-direction';
 import { DataListCard } from '@/app/shared/ui/DataListCard';
+import { SortIndicator } from '@/app/shared/ui/SortIndicator';
 import { ROW_PADDING } from '@/app/shared/ui/spacing';
 
 const PAGE_SIZE = 25;
@@ -86,7 +89,7 @@ const useQuerySort = (query: ReadonlyURLSearchParams): { mode: SortMode; directi
     const sort = query.get('sort');
     const mode: SortMode = isSortMode(sort) ? sort : 'index';
     const dir = query.get('dir');
-    const direction: SortDirection = dir === 'asc' || dir === 'desc' ? dir : DEFAULT_DIRECTION[mode];
+    const direction: SortDirection = isSortDirection(dir) ? dir : getOwn(DEFAULT_DIRECTION, mode);
     return { direction, mode };
 };
 
@@ -98,7 +101,7 @@ type TransactionWithInvocations = {
     computeUnits?: number;
     costUnits?: bigint;
     reservedComputeUnits?: number;
-    logTruncated: boolean;
+    computeUnitsFromTruncatedLogs: boolean;
     unavailable: boolean;
     version?: TransactionVersion;
 };
@@ -141,9 +144,9 @@ export function BlockHistoryCard({ block, epoch }: { block: BlockData; epoch: bi
         const transactions: TransactionWithInvocations[] = block.transactions.map(entry => {
             if (!isBlockTransaction(entry)) {
                 return {
+                    computeUnitsFromTruncatedLogs: false,
                     index: entry.index,
                     invocations: new Map(),
-                    logTruncated: false,
                     meta: null,
                     unavailable: true,
                 };
@@ -169,7 +172,7 @@ export function BlockHistoryCard({ block, epoch }: { block: BlockData; epoch: bi
             const invocations = new Map<string, number>();
             const accountKeys = getBlockTransactionAccounts(tx);
             indexMap.forEach((count, i) => {
-                const accountKey = accountKeys[i];
+                const accountKey = accountKeys.at(i);
                 invariant(accountKey, `account key index ${i} out of range`);
                 const programId = accountKey;
                 invocations.set(programId, count);
@@ -177,16 +180,10 @@ export function BlockHistoryCard({ block, epoch }: { block: BlockData; epoch: bi
                 invokedPrograms.set(programId, programTransactionCount + 1);
             });
 
-            let logTruncated = false;
-            let computeUnits: number | undefined = undefined;
-            try {
-                const parsedLogs = parseProgramLogs(tx.meta?.logMessages ?? [], tx.meta?.err ?? null, cluster);
-
-                logTruncated = parsedLogs[parsedLogs.length - 1].truncated;
-                computeUnits = parsedLogs.map(({ computeUnits }) => computeUnits).reduce((sum, next) => sum + next);
-            } catch (_err) {
-                // ignore parsing errors because some old logs aren't parsable
-            }
+            const logs = parseProgramLogs(tx.meta?.logMessages ?? []);
+            const recordedComputeUnits = tx.meta?.computeUnitsConsumed;
+            const computeUnits =
+                recordedComputeUnits === undefined ? getLoggedComputeUnits(logs) : Number(recordedComputeUnits);
 
             const costUnits = tx.meta?.costUnits;
 
@@ -195,10 +192,10 @@ export function BlockHistoryCard({ block, epoch }: { block: BlockData; epoch: bi
 
             return {
                 computeUnits,
+                computeUnitsFromTruncatedLogs: recordedComputeUnits === undefined && logs.truncated,
                 costUnits,
                 index: tx.index,
                 invocations,
-                logTruncated,
                 meta: tx.meta,
                 reservedComputeUnits,
                 signature,
@@ -226,7 +223,7 @@ export function BlockHistoryCard({ block, epoch }: { block: BlockData; epoch: bi
                     return true;
                 }
 
-                const tx = block.transactions[index];
+                const tx = block.transactions.at(index);
                 if (!tx || !isBlockTransaction(tx)) return false;
                 return getBlockTransactionAccounts(tx).includes(accountFilter);
             })
@@ -238,7 +235,8 @@ export function BlockHistoryCard({ block, epoch }: { block: BlockData; epoch: bi
                     (!tx.unavailable && (isFailed(tx) ? 'failed' : 'succeeded') === statusFilter),
             );
 
-        const showComputeUnits = filteredTxs.every(tx => tx.unavailable || tx.computeUnits !== undefined);
+        const showComputeUnits =
+            filteredTxs.every(tx => tx.unavailable) || filteredTxs.some(tx => tx.computeUnits !== undefined);
 
         return [sortTransactions(filteredTxs, sortMode, sortDirection, showComputeUnits), showComputeUnits];
     }, [
@@ -312,7 +310,7 @@ export function BlockHistoryCard({ block, epoch }: { block: BlockData; epoch: bi
                                 {statusFilter !== null && (
                                     <FilterChip
                                         field="Status"
-                                        label={STATUS_LABELS[statusFilter]}
+                                        label={getOwn(STATUS_LABELS, statusFilter)}
                                         applyReset={params => params.delete(STATUS_PARAM)}
                                     />
                                 )}
@@ -381,27 +379,6 @@ function isFailed(tx: Pick<TransactionWithInvocations, 'meta' | 'signature'>): b
 const NUMBER_FORMAT = new Intl.NumberFormat('en-US');
 const numberFmt = (n: number | bigint) => NUMBER_FORMAT.format(n);
 
-// A dim up/down chevron pair marking a sortable header; the arrow for the active direction lights up
-// white. Absolutely positioned in an `h-4`/`w-1` box so the taller glyph stack doesn't grow the row.
-function SortIndicator({ active, direction }: { active: boolean; direction: 'asc' | 'desc' }) {
-    return (
-        <span className="relative inline-block h-4 w-1">
-            <span className="absolute inset-x-0 top-1/2 flex -translate-y-1/2 flex-col items-center leading-none">
-                <ChevronUp
-                    size={11}
-                    strokeWidth={2.5}
-                    className={active && direction === 'asc' ? 'text-white' : 'text-outer-space-300'}
-                />
-                <ChevronDown
-                    size={11}
-                    strokeWidth={2.5}
-                    className={cn('-mt-1', active && direction === 'desc' ? 'text-white' : 'text-outer-space-300')}
-                />
-            </span>
-        </span>
-    );
-}
-
 // A CSS grid on md+, stacked labelled rows below md. Sortable numeric headers push the sort through
 // `onSort` (the URL-param mechanism).
 function BlockHistoryGrid({
@@ -468,7 +445,7 @@ function BlockHistoryGrid({
                             <span className="inline-flex items-center gap-2">
                                 {header.label}
                                 {sortKey !== undefined && (
-                                    <SortIndicator active={active} direction={active ? sortDirection : 'desc'} />
+                                    <SortIndicator direction={active ? sortDirection : undefined} />
                                 )}
                             </span>
                         </div>
@@ -514,7 +491,7 @@ function BlockHistoryGridRow({
     const signatureNode = tx.signature ? <Signature signature={tx.signature} link /> : '-';
     const feeNode = tx.meta !== null ? <SolBalance lamports={tx.meta.fee} /> : 'Unknown';
     const reserved = tx.reservedComputeUnits !== undefined ? numberFmt(tx.reservedComputeUnits) : 'Unknown';
-    const compute = `${tx.logTruncated ? '>' : ''}${tx.computeUnits !== undefined ? numberFmt(tx.computeUnits) : 'Unknown'}`;
+    const compute = `${tx.computeUnitsFromTruncatedLogs ? '>' : ''}${tx.computeUnits !== undefined ? numberFmt(tx.computeUnits) : 'Unknown'}`;
     const txnCost = tx.costUnits !== undefined ? numberFmt(tx.costUnits) : 'Unknown';
     const entries = Array.from(tx.invocations.entries());
     entries.sort();
@@ -723,7 +700,7 @@ const FilterDropdown = ({
                         <ParamFilterLink
                             active={currentStatus === status}
                             key={status}
-                            label={STATUS_LABELS[status]}
+                            label={getOwn(STATUS_LABELS, status)}
                             param={STATUS_PARAM}
                             value={status}
                         />
@@ -813,8 +790,8 @@ const SortDropdown = ({
     onSort: (sortKey: SortMode, direction: SortDirection) => void;
 }) => {
     const options = sortModes(showComputeUnits).flatMap(mode => [
-        { direction: 'asc' as SortDirection, label: `Lowest ${SORT_NOUNS[mode]}`, mode },
-        { direction: 'desc' as SortDirection, label: `Highest ${SORT_NOUNS[mode]}`, mode },
+        { direction: 'asc' as SortDirection, label: `Lowest ${getOwn(SORT_NOUNS, mode)}`, mode },
+        { direction: 'desc' as SortDirection, label: `Highest ${getOwn(SORT_NOUNS, mode)}`, mode },
     ]);
 
     return (

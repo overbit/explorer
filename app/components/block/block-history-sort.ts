@@ -1,8 +1,13 @@
 // Pure sort model for the block transactions table, split out of BlockHistoryCard so the ordering and
 // the URL-param transitions can be unit-tested without rendering the component.
 
+import { getOwn } from '@shared/lib/object';
+
+import { type SortDirection } from '@/app/shared/lib/sort-direction';
+
+export { type SortDirection } from '@/app/shared/lib/sort-direction';
+
 export type SortMode = 'index' | 'compute' | 'txnCost' | 'fee' | 'reservedCUs';
-export type SortDirection = 'asc' | 'desc';
 
 // Each column's natural first-click direction — index reads low→high, the numeric columns high→low.
 export const DEFAULT_DIRECTION: Record<SortMode, SortDirection> = {
@@ -27,8 +32,6 @@ export type SortableTransaction = {
 };
 
 // Returns a new array sorted by `mode`. Missing numeric values stay after known values in either direction.
-// `compute` falls back to no-op when compute data isn't available for every readable row, matching the
-// hidden Compute column.
 export function sortTransactions<T extends SortableTransaction>(
     txs: readonly T[],
     mode: SortMode,
@@ -80,7 +83,7 @@ export function nextSortParams(
 ): URLSearchParams {
     const toggledDirection: SortDirection = activeDirection === 'asc' ? 'desc' : 'asc';
     const nextDirection: SortDirection =
-        explicitDirection ?? (sortKey === activeMode ? toggledDirection : DEFAULT_DIRECTION[sortKey]);
+        explicitDirection ?? (sortKey === activeMode ? toggledDirection : getOwn(DEFAULT_DIRECTION, sortKey));
 
     const params = new URLSearchParams(current);
     if (sortKey === 'index' && nextDirection === 'asc') {

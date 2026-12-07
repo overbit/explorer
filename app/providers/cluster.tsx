@@ -44,6 +44,7 @@ export {
     getRpc,
     type SolanaRpc,
     StateContext,
+    EPOCH_INFO_REFRESH_MS,
     useCluster,
     useClusterConnectionFailed,
     useClusterInfo,
@@ -51,7 +52,6 @@ export {
     useClusterModal,
     useEpochInfo,
     useEpochSchedule,
-    useEpochScheduleResult,
     useFirstAvailableBlock,
     useSolanaRpc,
 } from '@entities/cluster';

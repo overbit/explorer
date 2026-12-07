@@ -14,7 +14,7 @@ export const domainSearchProvider: SearchProvider = {
     name: 'domain',
     priority: 30,
     async search(query: string, ctx: SearchContext): Promise<SearchOptions[]> {
-        if (ctx.cluster !== Cluster.MainnetBeta || !is(query, Domain)) {
+        if (ctx.cluster !== Cluster.Mainnet || !is(query, Domain)) {
             return [];
         }
 
@@ -59,7 +59,10 @@ export const domainSearchProvider: SearchProvider = {
                 // },
             ];
         } catch (error) {
-            Logger.error(new Error('Domain search request failed', { cause: error }), { query, sentry: true });
+            Logger.error(new Error('Domain search request failed', { cause: error }), {
+                sentry: true,
+                sentryExtras: { query },
+            });
             return [];
         } finally {
             clearTimeout(timeoutId);
