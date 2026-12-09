@@ -1,6 +1,6 @@
 import type { BlockData } from '@entities/block-data';
 import { address, blockhash, lamports, type Reward } from '@solana/kit';
-import { nextjsParameters, withCluster, withTokenInfoBatch } from '@storybook-config/decorators';
+import { nextjsParameters, withCluster } from '@storybook-config/decorators';
 import { INITIAL_VIEWPORTS, withViewportFromGlobal } from '@storybook-config/responsive-decorators';
 import type { Meta, StoryObj } from '@storybook-config/types';
 
@@ -13,17 +13,17 @@ const PUBKEYS = [
     'SysvarRent111111111111111111111111111111111',
 ];
 
-const sampleReward = (i: number): Reward => ({
+const sampleReward = (pubkey: string, i: number): Reward => ({
     commission: 5,
     lamports: BigInt(1_500_000 + i * 1_000),
     postBalance: lamports(BigInt(12_345_678_900 + i * 1_000_000)),
-    pubkey: address(PUBKEYS[i % PUBKEYS.length]),
+    pubkey: address(pubkey),
     rewardType: i % 2 === 0 ? 'Staking' : 'Voting',
 });
 
 const meta: Meta<typeof BlockRewardsCard> = {
     component: BlockRewardsCard,
-    decorators: [withCluster, withTokenInfoBatch, withViewportFromGlobal],
+    decorators: [withCluster, withViewportFromGlobal],
     parameters: {
         ...nextjsParameters,
         viewport: { options: INITIAL_VIEWPORTS },
@@ -40,7 +40,7 @@ const block: BlockData = {
     blockhash: blockhash('11111111111111111111111111111111'),
     parentSlot: 0n,
     previousBlockhash: blockhash('11111111111111111111111111111111'),
-    rewards: Array.from({ length: 4 }, (_, index) => sampleReward(index)),
+    rewards: PUBKEYS.map((pubkey, index) => sampleReward(pubkey, index)),
     transactions: [],
 };
 const args = { block };

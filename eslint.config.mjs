@@ -68,7 +68,6 @@ const HOOKS_PENDING_CLIENT_ONLY = [
     'app/entities/idl/model/use-program-idl-names.ts',
     'app/entities/idl/model/use-program-idls.ts',
     'app/entities/slot-time/model/use-slot-time.ts',
-    'app/entities/token-info/model/use-token-info.ts',
     'app/entities/transaction-data/model/use-resolved-instruction-names.ts',
     'app/features/cluster-switcher/model/use-cluster-href.ts',
     'app/features/cluster-switcher/model/use-custom-url-draft.ts',
@@ -226,6 +225,7 @@ export default tseslint.config(
                 'error',
                 { prefer: 'type-imports', fixStyle: 'inline-type-imports' },
             ],
+            '@typescript-eslint/no-import-type-side-effects': 'error',
             '@typescript-eslint/no-unused-vars': [
                 'error',
                 {
@@ -711,36 +711,10 @@ export default tseslint.config(
         },
     },
 
-    // Allow type-import flexibility in tests, mocks, fixtures, and Storybook stories — they often
-    // use dynamic mock shapes and shouldn't be forced into static `import type` form.
+    // Allow `typeof import(...)` in tests, mocks, fixtures, and Storybook stories, which type
+    // vi.mock factories with it. verbatimModuleSyntax still requires `import type` there.
     {
         files: TEST_AND_STORY_FILES,
-        rules: {
-            '@typescript-eslint/consistent-type-imports': 'off',
-        },
-    },
-
-    // TODO: `@typescript-eslint/consistent-type-imports` cleanup. Each app/<name>/** below has
-    // existing imports missing the `type` keyword and is temporarily exempted so CI can stay green
-    // during the gradual rollout. Run `eslint --fix` per-directory to migrate and remove the entry.
-    {
-        files: [
-            'app/address/**/*.[jt]s?(x)',
-            'app/api/**/*.[jt]s?(x)',
-            'app/block/**/*.[jt]s?(x)',
-            'app/components/**/*.[jt]s?(x)',
-            'app/entities/**/*.[jt]s?(x)',
-            'app/epoch/**/*.[jt]s?(x)',
-            'app/feature-gates/**/*.[jt]s?(x)',
-            'app/features/**/*.[jt]s?(x)',
-            'app/og/**/*.[jt]s?(x)',
-            'app/providers/**/*.[jt]s?(x)',
-            'app/shared/**/*.[jt]s?(x)',
-            'app/tos/**/*.[jt]s?(x)',
-            'app/tx/**/*.[jt]s?(x)',
-            'app/utils/**/*.[jt]s?(x)',
-            'app/validators/**/*.[jt]s?(x)',
-        ],
         rules: {
             '@typescript-eslint/consistent-type-imports': 'off',
         },
@@ -818,7 +792,6 @@ export default tseslint.config(
             'app/components/inspector/AccountsCard.tsx',
             'app/components/inspector/AddressTableLookupsCard.tsx',
             'app/components/inspector/AddressWithContext.tsx',
-            'app/components/instruction/token/TokenDetailsCard.tsx',
             'app/components/shared/StatusBadge.tsx',
             'app/components/shared/account/ProgramHeader.tsx',
             'app/components/shared/ui/autocomplete.tsx',
@@ -848,7 +821,6 @@ export default tseslint.config(
             'app/shared/ui/navigation-tabs/ui/NavigationTabLink.tsx',
 
             // app/entities (FSD entities)
-            'app/entities/compute-unit/lib/compute-units-schedule.ts',
             'app/entities/digital-asset/api.ts',
             'app/entities/domain/api/fetch-ans-domains.ts',
             'app/entities/domain/api/resolve-domain.ts',
@@ -861,8 +833,6 @@ export default tseslint.config(
             'app/entities/idl/model/idl-version.ts',
             'app/entities/idl/model/use-format-codama-idl.ts',
             'app/entities/nft/lib/is-metaplex-nft.ts',
-            'app/entities/token-info/model/token-info-batch-provider.tsx',
-            'app/entities/token-info/model/use-token-info.ts',
             'app/entities/token-price/lib/parse-usd.ts',
             'app/entities/token-price/model/use-token-price.ts',
 
@@ -933,7 +903,6 @@ export default tseslint.config(
             'app/features/security-txt/ui/utils.ts',
             'app/features/stake/lib/stake-activation-math.ts',
             'app/features/stake/ui/StakeAccountSection.tsx',
-            'app/features/token-verification-badge/model/use-jupiter.ts',
             'app/features/token-verification-badge/model/use-rugcheck.ts',
             'app/features/token-verification-badge/ui/VerificationIcon.tsx',
             'app/features/transaction-history/ui/TransactionHistoryCard.tsx',

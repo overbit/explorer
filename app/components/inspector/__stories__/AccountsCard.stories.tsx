@@ -1,14 +1,14 @@
 /* eslint-disable no-restricted-syntax -- storybook play functions use RegExp for pattern matching */
-import { PublicKey, VersionedMessage } from '@solana/web3.js';
+import { PublicKey, type VersionedMessage } from '@solana/web3.js';
 import { TOKEN_PROGRAM_ADDRESS } from '@solana-program/token';
 import { mockVersionedMessage } from '@storybook-config/__fixtures__/messages';
 import { MockClusterProvider as ClusterProvider } from '@storybook-config/__mocks__/MockClusterProvider';
-import { nextjsParameters, withTokenInfoBatch } from '@storybook-config/decorators';
+import { nextjsParameters } from '@storybook-config/decorators';
 import type { Meta, StoryObj } from '@storybook-config/types';
 import React from 'react';
 import { expect, within } from 'storybook/test';
 
-import { DispatchContext, FetchersContext, State, StateContext } from '@/app/providers/accounts';
+import { DispatchContext, FetchersContext, type State, StateContext } from '@/app/providers/accounts';
 import { FetchStatus } from '@/app/providers/cache';
 import { MAINNET_BETA_URL } from '@/app/utils/cluster';
 
@@ -85,7 +85,6 @@ function MockAccountsProvider({ children }: { children: React.ReactNode }) {
 
 const meta = {
     component: AccountsCard,
-    decorators: [withTokenInfoBatch],
     parameters: nextjsParameters,
     tags: ['autodocs', 'test'],
     title: 'Components/Inspector/AccountsCard',

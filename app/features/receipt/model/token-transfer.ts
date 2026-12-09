@@ -1,4 +1,4 @@
-import type { TokenInfo } from '@entities/token-info';
+import type { TokenInfoLookup } from '@entities/token-info';
 import type { TransactionWithMeta } from '@entities/transaction-data';
 import {
     collectTransferInstructions,
@@ -13,29 +13,29 @@ import { Logger } from '@/app/shared/lib/logger';
 
 import { extractMemoFromTransaction } from './memo';
 import { TokenTransferPayload } from './schemas';
-import { type ReceiptToken, type Transfer } from './types';
+import type { ReceiptToken, Transfer } from './types';
 
 type MultisigTransferInfo = {
     multisigAuthority: string;
 };
 
 function isMultisigTransfer(info: Record<string, unknown>): info is MultisigTransferInfo {
-    return 'multisigAuthority' in info && typeof info.multisigAuthority === 'string';
+    return 'multisigAuthority' in info && typeof info['multisigAuthority'] === 'string';
 }
 
 export type TokenReceiptOutcome =
     { kind: 'ok'; receipt: ReceiptToken } | { kind: 'rejected'; reason: 'mixed-mint' } | { kind: 'not-applicable' };
 
-export type GetTokenInfo = (mint: string) => Promise<TokenInfo | undefined>;
+export type LookupTokenInfo = (mint: string) => Promise<TokenInfoLookup>;
 
 export async function createTokenTransferReceipt(
     transaction: TransactionWithMeta,
-    getTokenInfo: GetTokenInfo,
+    lookupTokenInfo: LookupTokenInfo,
 ): Promise<TokenReceiptOutcome> {
     const located = getTokenTransferInstructions(transaction);
-    if (located.length === 0) return { kind: 'not-applicable' };
-
     const primary = located[0];
+    if (!primary) return { kind: 'not-applicable' };
+
     const raw = extractTokenTransferPayload(transaction, primary.instruction);
 
     const [err, validated] = validate(raw, TokenTransferPayload, { coerce: true });
@@ -61,12 +61,13 @@ export async function createTokenTransferReceipt(
         total = built.total;
     }
 
-    const tokenInfo = await getTokenInfo(validated.mint);
+    const lookup = await lookupTokenInfo(validated.mint);
+    const tokenInfo = lookup.kind === 'listed' ? lookup.token : undefined;
     return {
         kind: 'ok',
         receipt: {
             ...validated,
-            logoURI: tokenInfo?.logoURI ?? undefined,
+            logoURI: tokenInfo?.logoURI,
             memo: raw.memo,
             symbol: tokenInfo?.symbol,
             total,

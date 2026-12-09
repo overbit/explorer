@@ -1,13 +1,13 @@
 import type { BlockData } from '@entities/block-data';
 import { address, blockhash, lamports, type Reward } from '@solana/kit';
-import { nextjsParameters, withCluster, withTokenInfoBatch } from '@storybook-config/decorators';
+import { nextjsParameters, withCluster } from '@storybook-config/decorators';
 import type { Meta, StoryObj } from '@storybook-config/types';
 
 import { BlockRewardsCard } from '../BlockRewardsCard';
 
 const meta: Meta<typeof BlockRewardsCard> = {
     component: BlockRewardsCard,
-    decorators: [withCluster, withTokenInfoBatch],
+    decorators: [withCluster],
     parameters: nextjsParameters,
     tags: ['autodocs', 'test'],
     title: 'Components/Block/BlockRewardsCard',
@@ -34,13 +34,17 @@ const PUBKEYS = [
     'metaqbxxUerdq28cj1RbAWkYQm3ybzjb6a8bt518x1s',
 ];
 
-const sampleReward = (i: number): Reward => ({
-    commission: 5,
-    lamports: BigInt(1_500_000 + i * 1_000),
-    postBalance: lamports(BigInt(12_345_678_900 + i * 1_000_000)),
-    pubkey: address(PUBKEYS[i % PUBKEYS.length]),
-    rewardType: i % 2 === 0 ? 'Staking' : 'Voting',
-});
+const sampleReward = (i: number): Reward => {
+    const pubkey = PUBKEYS[i % PUBKEYS.length];
+    if (pubkey === undefined) throw new Error('PUBKEYS is empty');
+    return {
+        commission: 5,
+        lamports: BigInt(1_500_000 + i * 1_000),
+        postBalance: lamports(BigInt(12_345_678_900 + i * 1_000_000)),
+        pubkey: address(pubkey),
+        rewardType: i % 2 === 0 ? 'Staking' : 'Voting',
+    };
+};
 
 const blockWithRewards = (count: number): BlockData => ({
     blockTime: null,

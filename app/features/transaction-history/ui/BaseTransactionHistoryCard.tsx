@@ -1,7 +1,7 @@
 'use client';
 
 import { RefreshButton } from '@components/shared/ui/refresh-button';
-import { type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 
 import { cn } from '@/app/components/shared/utils';
 import { DataListCard } from '@/app/shared/ui/DataListCard';
@@ -20,7 +20,7 @@ export type TransactionHistoryRowView = {
     slot: number;
     blockTime: number | null | undefined;
     status: TransactionStatus;
-    memo?: string | null;
+    memo?: string | null | undefined;
 };
 
 export type BaseTransactionHistoryCardProps = {

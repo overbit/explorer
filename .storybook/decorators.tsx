@@ -17,7 +17,6 @@ import { MockAccountsProvider } from './__mocks__/MockAccountsProvider';
 import { MockClusterProvider as ClusterProvider } from './__mocks__/MockClusterProvider';
 import { MockHistoryProvider } from './__mocks__/MockHistoryProvider';
 import { MockStatsProvider } from './__mocks__/MockStatsProvider';
-import { MockTokenInfoBatchProvider } from './__mocks__/MockTokenInfoBatchProvider';
 import { MockTransactionsProvider } from './__mocks__/MockTransactionsProvider';
 import type { Decorator, Parameters } from './types';
 
@@ -157,24 +156,6 @@ export const withTransactions: Decorator = Story => (
     </ClusterProvider>
 );
 
-/** Wraps stories with MockTokenInfoBatchProvider. Usage: `decorators: [withTokenInfoBatch]` */
-export const withTokenInfoBatch: Decorator = Story => (
-    <MockTokenInfoBatchProvider>
-        <Story />
-    </MockTokenInfoBatchProvider>
-);
-
-/** Wraps stories with ClusterProvider, MockTokenInfoBatchProvider, and MockAccountsProvider. Usage: `decorators: [withClusterAccountsAndTokenInfo]` */
-export const withClusterAccountsAndTokenInfo: Decorator = Story => (
-    <ClusterProvider>
-        <MockTokenInfoBatchProvider>
-            <MockAccountsProvider>
-                <Story />
-            </MockAccountsProvider>
-        </MockTokenInfoBatchProvider>
-    </ClusterProvider>
-);
-
 /** Wraps stories with ClusterProvider and MockStatsProvider. Usage: `decorators: [withStats]` */
 export const withStats: Decorator = Story => (
     <ClusterProvider>
@@ -193,7 +174,7 @@ export const withStats: Decorator = Story => (
 export const withMockTransactions: Decorator = (Story, context) => (
     <ClusterProvider>
         <MockTransactionsProvider>
-            <MockAccountsProvider accounts={context.parameters.accounts}>
+            <MockAccountsProvider accounts={context.parameters['accounts']}>
                 <Story />
             </MockAccountsProvider>
         </MockTransactionsProvider>
@@ -208,7 +189,7 @@ export const withMockTransactions: Decorator = (Story, context) => (
 export const withHistory: Decorator = (Story, context) => (
     <ClusterProvider>
         <MockAccountsProvider>
-            <MockHistoryProvider history={context.parameters.history}>
+            <MockHistoryProvider history={context.parameters['history']}>
                 <Story />
             </MockHistoryProvider>
         </MockAccountsProvider>

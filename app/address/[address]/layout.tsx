@@ -17,6 +17,7 @@ import { Header } from '@components/Header';
 import { useRefreshAccount } from '@entities/account';
 // Deliberately import from `lib/program-address`, NOT from `index`, which pulls the client and pako.
 import { isPmpAccount } from '@entities/pmp-account/lib/program-address';
+import { isRedactedTokenAddress, type TokenInfo, useTokenInfo } from '@entities/token-info';
 import { NFTOKEN_ADDRESS } from '@explorer/decoder-nftoken/program-ids';
 import {
     ADDRESS_LOOKUP_TABLE_PROGRAM_LABEL,
@@ -33,29 +34,28 @@ import { SecurityNotification } from '@features/security-txt';
 import { StakeAccountSection } from '@features/stake';
 import { VoteAccountSection } from '@features/vote';
 import {
-    Account,
+    type Account,
     AccountsProvider,
     isTokenProgramData,
-    TokenProgramData,
-    UpgradeableLoaderAccountData,
+    type TokenProgramData,
+    type UpgradeableLoaderAccountData,
     useAccountInfo,
     useFetchAccountInfo,
 } from '@providers/accounts';
 import FLAGGED_ACCOUNTS_WARNING from '@providers/accounts/flagged-accounts';
-import { CacheEntry, FetchStatus, isFetchingWithoutData } from '@providers/cache';
+import { type CacheEntry, FetchStatus, isFetchingWithoutData } from '@providers/cache';
 import { useCluster } from '@providers/cluster';
 import { getOwn } from '@shared/lib/object';
 import { SOLANA_ATTESTATION_SERVICE_PROGRAM_ADDRESS as SAS_PROGRAM_ID } from '@solana/attestation';
-import { Address } from '@solana/kit';
+import type { Address } from '@solana/kit';
 import { PROGRAM_ID as ACCOUNT_COMPRESSION_ID } from '@solana/spl-account-compression';
 import { PublicKey } from '@solana/web3.js';
 import { TOKEN_2022_PROGRAM_ADDRESS } from '@solana-program/token-2022';
 import { ClusterStatus } from '@utils/cluster';
 import { FEATURE_PROGRAM_ID } from '@utils/parseFeatureAccount';
 import { redirect, RedirectType } from 'next/navigation';
-import React, { PropsWithChildren, Suspense, use } from 'react';
+import React, { type PropsWithChildren, Suspense, use } from 'react';
 import { ErrorBoundary } from 'react-error-boundary';
-import useSWRImmutable from 'swr/immutable';
 
 import { CompressedNftCard } from '@/app/components/account/CompressedNftCard';
 import { ManifestAccountSection } from '@/app/components/account/manifest/ManifestAccountSection';
@@ -76,13 +76,6 @@ import { type NavigationTab, NavigationTabLink, NavigationTabs } from '@/app/sha
 import { PageLayout, PageSections } from '@/app/shared/ui/page-layout';
 import { isAttestationAccount } from '@/app/utils/attestation-service';
 import { decodeManifestAccount, isManifestProgramId } from '@/app/utils/manifest';
-import {
-    fetchFullTokenInfo,
-    FullTokenInfo,
-    FullTokenInfoSwrKey,
-    getFullTokenInfoSwrKey,
-    isRedactedTokenAddress,
-} from '@/app/utils/token-info';
 import { useBuildClusterPath, useClusterPath } from '@/app/utils/url';
 
 import { AccountDataTab } from './AccountDataTab';
@@ -156,7 +149,7 @@ type InnerProps = PropsWithChildren<{ params: AddressParams }>;
 
 function AddressLayoutInner({ children, params: { address } }: InnerProps) {
     const fetchAccount = useFetchAccountInfo();
-    const { status, cluster, url, genesisHash } = useCluster();
+    const { status, cluster, genesisHash } = useCluster();
     const info = useAccountInfo(address);
 
     let pubkey: PublicKey | undefined;
@@ -170,20 +163,14 @@ function AddressLayoutInner({ children, params: { address } }: InnerProps) {
     const infoParsed = info?.data?.data.parsed;
 
     const shouldFetchTokenInfo = infoParsed && isTokenProgramData(infoParsed) && pubkey;
-    const {
-        data: fullTokenInfo,
-        error: fullTokenInfoError,
-        isLoading: isFullTokenInfoLoading,
-    } = useSWRImmutable(
-        shouldFetchTokenInfo ? getFullTokenInfoSwrKey(address, cluster, url, genesisHash) : null,
-        fetchFullTokenInfoOrNull,
-        // The token-info request logs each failure, so a refresh or a remount retries it instead of SWR.
-        { shouldRetryOnError: false },
-    );
-    const tokenInfo = fullTokenInfo ?? undefined;
+    const { isLoading: isMintTokenInfoLoading, tokenInfo } = useTokenInfo({
+        cluster,
+        genesisHash,
+        mint: shouldFetchTokenInfo ? address : undefined,
+    });
 
     const isAccountLoading = !info || isFetchingWithoutData(info);
-    const isTokenInfoLoading = isAccountLoading || (isFullTokenInfoLoading && fullTokenInfoError === undefined);
+    const isTokenInfoLoading = isAccountLoading || isMintTokenInfoLoading;
 
     // Fetch account on load. `info` is in the deps so the fetch re-arms if the cache entry is
     // cleared from under us (e.g. a dev-mode segment remount wiping provider state mid-fetch).
@@ -218,11 +205,6 @@ function AddressLayoutInner({ children, params: { address } }: InnerProps) {
     );
 }
 
-// SWR sets `isLoading` while a request runs and `data` is `undefined`, so a missing token info caches `null` instead.
-async function fetchFullTokenInfoOrNull(key: FullTokenInfoSwrKey) {
-    return (await fetchFullTokenInfo(key)) ?? null;
-}
-
 export default function AddressLayout(props: Props) {
     const params = use(props.params);
 
@@ -246,8 +228,8 @@ function DetailsSections({
     children: React.ReactNode;
     notification: React.ReactNode;
     pubkey: PublicKey;
-    info?: CacheEntry<Account>;
-    tokenInfo?: FullTokenInfo;
+    info?: CacheEntry<Account> | undefined;
+    tokenInfo?: TokenInfo | undefined;
     isTokenInfoLoading: boolean;
 }) {
     const refreshAccount = useRefreshAccount();
@@ -296,7 +278,7 @@ function DetailsSections({
     );
 }
 
-function InfoSection({ account, tokenInfo }: { account: Account; tokenInfo?: FullTokenInfo }) {
+function InfoSection({ account, tokenInfo }: { account: Account; tokenInfo?: TokenInfo | undefined }) {
     const parsedData = account.data.parsed;
     const rawData = account.data.raw;
     const addressPath = useClusterPath({ pathname: `/address/${account.pubkey.toBase58()}` });
@@ -415,8 +397,9 @@ function getNavigationTabs(pubkey: PublicKey, account: Account): AddressTab[] {
         programTypeKey = `${parsedData.program}:${parsedData.parsed.type}`;
     }
 
-    if (parsedData && parsedData.program in TABS_LOOKUP) {
-        tabs.push(...TABS_LOOKUP[parsedData.program]);
+    const programTabs = parsedData && getOwn(TABS_LOOKUP, parsedData.program);
+    if (programTabs) {
+        tabs.push(...programTabs);
     }
 
     const programTypeTabs = getOwn(TABS_LOOKUP, programTypeKey);
@@ -425,17 +408,24 @@ function getNavigationTabs(pubkey: PublicKey, account: Account): AddressTab[] {
     }
 
     // Address lookup tables
-    if (account.data.raw && isAddressLookupTableAccount(account.owner.toBase58() as Address, account.data.raw)) {
-        tabs.push(...TABS_LOOKUP['address-lookup-table']);
+    const lookupTableTabs = getOwn(TABS_LOOKUP, 'address-lookup-table');
+    if (
+        lookupTableTabs &&
+        account.data.raw &&
+        isAddressLookupTableAccount(account.owner.toBase58() as Address, account.data.raw)
+    ) {
+        tabs.push(...lookupTableTabs);
     }
 
     // Metaplex NFTs
+    const metaplexNftTabs = getOwn(TABS_LOOKUP, `${programTypeKey}:metaplexNFT`);
     if (
         parsedData &&
         (programTypeKey === 'spl-token:mint' || programTypeKey === 'spl-token-2022:mint') &&
-        (parsedData as TokenProgramData).nftData
+        (parsedData as TokenProgramData).nftData &&
+        metaplexNftTabs
     ) {
-        tabs.push(...TABS_LOOKUP[`${programTypeKey}:metaplexNFT`]);
+        tabs.push(...metaplexNftTabs);
     }
 
     // Compressed NFTs: show tabs immediately for accounts with no data.
@@ -465,12 +455,14 @@ function getNavigationTabs(pubkey: PublicKey, account: Account): AddressTab[] {
         tabs.push({ path: 'domains', title: 'Domains' });
     }
 
-    if (account.owner.toBase58() === ACCOUNT_COMPRESSION_ID.toBase58()) {
-        tabs.push(TABS_LOOKUP['spl-account-compression'][0]);
+    const accountCompressionTabs = getOwn(TABS_LOOKUP, 'spl-account-compression');
+    if (accountCompressionTabs && account.owner.toBase58() === ACCOUNT_COMPRESSION_ID.toBase58()) {
+        tabs.push(...accountCompressionTabs);
     }
 
-    if (isAttestationAccount(account)) {
-        tabs.push(...TABS_LOOKUP['attestation']);
+    const attestationTabs = getOwn(TABS_LOOKUP, 'attestation');
+    if (attestationTabs && isAttestationAccount(account)) {
+        tabs.push(...attestationTabs);
     }
 
     // account-data tab is to display decoded data of account.

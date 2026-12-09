@@ -3,7 +3,6 @@
 
 import type { Address } from '@solana/kit';
 import Link from 'next/link';
-import React from 'react';
 import { Check, Copy, XCircle } from 'react-feather';
 
 import { cn } from '@/app/components/shared/utils';
@@ -40,7 +39,7 @@ export function AddressLink({ address, truncate, className, 'aria-label': ariaLa
     );
 }
 
-function abbreviateAddress(address: string, { head, tail }: Truncate): string {
+export function abbreviateAddress(address: string, { head, tail }: Truncate): string {
     if (address.length <= head + tail + 1) return address;
     return `${address.slice(0, head)}…${address.slice(-tail)}`;
 }
