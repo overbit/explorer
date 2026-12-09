@@ -9,19 +9,17 @@ import {
     type InstructionNode,
     type RawInstructionNode,
 } from '@entities/instruction-card';
-import { fetchTokenInfoFromApi, getTokenInfoSwrKey } from '@entities/token-info';
+import { useTokenInfo } from '@entities/token-info';
 import { useFetchAccountInfo, useMintAccountInfo, useTokenAccountInfo } from '@providers/accounts';
 import { getOwn } from '@shared/lib/object';
 import { type AccountMeta, PublicKey } from '@solana/web3.js';
 import { capitalizeFirstLetter, normalizeTokenAmount } from '@utils/index';
 import { ParsedInfo } from '@validators/index';
 import React from 'react';
-import { create, is, Struct } from 'superstruct';
-import useSWR from 'swr';
+import { create, is, type Struct } from 'superstruct';
 
 import { useCluster } from '@/app/providers/cluster';
 import { toKitAddress } from '@/app/shared/lib/web3js-compat';
-import { Cluster } from '@/app/utils/cluster';
 import { TOKEN_IDS } from '@/app/utils/programs';
 
 import { IX_STRUCTS, IX_TITLES, TokenAmountUi, TokenInstructionType } from './types';
@@ -79,14 +77,11 @@ function TokenInstructionCard({
         }
     }, [fetchAccountInfo, mintAddress]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    const { cluster, url } = useCluster();
-    const { data: tokenDetails } = useSWR(
-        mintAddress ? getTokenInfoSwrKey(mintAddress, cluster, url) : null,
-        fetchTokenInfo,
-    );
+    const { cluster, genesisHash } = useCluster();
+    const { tokenInfo: tokenDetails } = useTokenInfo({ cluster, genesisHash, mint: mintAddress });
     const decimals =
         'tokenAmount' in info && is(info.tokenAmount, TokenAmountUi) ? info.tokenAmount.decimals : mintInfo?.decimals;
-    const tokenSymbol = mintAddress && tokenDetails ? tokenDetails.symbol : '';
+    const tokenSymbol = mintAddress && tokenDetails ? (tokenDetails.symbol ?? '') : '';
     const token = mintAddress !== undefined && address('Token', new PublicKey(mintAddress), { tokenLabel: true });
 
     // The RPC lists no accounts of an instruction it parses, so only a raw instruction has account rows.
@@ -124,10 +119,6 @@ function declaredStringFields(struct: Struct<TokenInfo, Record<string, Struct<un
     );
 }
 
-async function fetchTokenInfo([_, address, cluster, url]: ['get-token-info', string, Cluster, string]) {
-    return await fetchTokenInfoFromApi(new PublicKey(address), cluster, url);
-}
-
 /** An instruction without `amount` needs no mint, so it looks up no account. */
 function amountAccount(info: TokenInfo): { mintAddress?: string; tokenAddress?: string } {
     if (!('amount' in info) || info.amount === undefined) return {};
@@ -154,8 +145,10 @@ function splitAccounts(
 
     const args = [...rows];
     const accountNames = keys.map(({ pubkey }) => {
-        const index = args.findIndex(({ value }) => value.kind === 'address' && value.address === pubkey.toBase58());
-        return index === -1 ? '' : args.splice(index, 1)[0].name;
+        const row = args.find(({ value }) => value.kind === 'address' && value.address === pubkey.toBase58());
+        if (!row) return '';
+        args.splice(args.indexOf(row), 1);
+        return row.name;
     });
     return { accountNames, args };
 }

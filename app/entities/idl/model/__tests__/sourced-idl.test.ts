@@ -1,14 +1,15 @@
 import codamaIdl from '@entities/idl/mocks/codama/codama-1.0.0-ProgM6JCCvbYkfKqJYHePx4xxSUSqJp7rh8Lyv7nk7S.json';
 import { describe, expect, it } from 'vitest';
 
-import { type ProgramIdlPair } from '../../api/types';
-import { type SupportedIdl } from '../../lib/types';
+import type { ProgramIdlPair } from '../../api/types';
+import type { SupportedIdl } from '../../lib/types';
 import { IdlVariant } from '../idl-variant';
 import {
     getAnchorAccountIdls,
     getAnchorIdls,
     getAnchorIdlsWithAccounts,
     getOnChainIdls,
+    isProgramMetadataSource,
     type SourcedIdl,
 } from '../sourced-idl';
 
@@ -42,7 +43,7 @@ describe('getOnChainIdls', () => {
     it('should tag a Kinobi root as Codama', () => {
         const kinobiIdl = { ...codamaIdl, standard: 'kinobi' } as unknown as SupportedIdl;
 
-        expect(getOnChainIdls(pair({ programMetadataIdl: kinobiIdl }))[0].standard).toBe('Codama');
+        expect(getOnChainIdls(pair({ programMetadataIdl: kinobiIdl }))[0]?.standard).toBe('Codama');
     });
 
     it('should tag each IDL with its standard and the account it was read from', () => {
@@ -97,6 +98,16 @@ describe('getAnchorAccountIdls', () => {
 
     it('should return no IDLs when the Anchor IDL account holds a Codama IDL', () => {
         expect(getAnchorAccountIdls(getOnChainIdls(pair({ anchorIdl: CODAMA_IDL })))).toEqual([]);
+    });
+});
+
+describe('isProgramMetadataSource', () => {
+    it('should match an Anchor-standard PMP IDL and skip the Anchor IDL account', () => {
+        expect(getOnChainIdls(BOTH).map(isProgramMetadataSource)).toEqual([true, false]);
+    });
+
+    it('should match a Codama PMP IDL', () => {
+        expect(getOnChainIdls(pair({ programMetadataIdl: CODAMA_IDL })).map(isProgramMetadataSource)).toEqual([true]);
     });
 });
 

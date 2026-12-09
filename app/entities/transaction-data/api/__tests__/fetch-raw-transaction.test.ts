@@ -140,7 +140,7 @@ describe('fetchRawTransaction', () => {
             const raw = await fetchRawTransaction(URL, SIGNATURE);
 
             expect(raw?.version).toBe(version);
-            expect(raw?.message?.staticAccountKeys[0].toBase58()).toBe(FEE_PAYER);
+            expect(raw?.message?.staticAccountKeys[0]?.toBase58()).toBe(FEE_PAYER);
             expect(raw?.transaction?.instructions).toHaveLength(1);
             // Only v1 carries message-level limits.
             expect(raw?.transactionConfig).toBeUndefined();
@@ -188,6 +188,20 @@ describe('fetchRawTransaction', () => {
         expect(raw?.meta?.innerInstructions).toEqual([
             { index: 0, instructions: [{ accounts: [1, 2], data: '3Bxs4', programIdIndex: 3 }] },
         ]);
+    });
+
+    it('should return the loaded addresses from the transaction meta', async () => {
+        respondWith(
+            transactionResult(createWeb3TransactionBytes('legacy'), {
+                loadedAddresses: { readonly: [RECIPIENT], writable: [FEE_PAYER] },
+                postBalances: [],
+                preBalances: [],
+            }),
+        );
+
+        const raw = await fetchRawTransaction(URL, SIGNATURE);
+
+        expect(raw?.meta?.loadedAddresses).toEqual({ readonly: [RECIPIENT], writable: [FEE_PAYER] });
     });
 
     it('should return the slot from the RPC response', async () => {
