@@ -1,24 +1,29 @@
+import { gen } from '@__fixtures__/gen';
+import type { RawInstruction } from '@explorer/parsers/transaction';
+import { address } from '@solana/kit';
 import { act, renderHook } from '@testing-library/react';
+import { Cluster, DEVNET_URL } from '@utils/cluster';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { FAST_RETRY, settleRetries, swrWrapper, waitForHook } from '@/app/__tests__/swr-hook';
 import { UPSTREAM_TIMEOUT_MS } from '@/app/shared/lib/timeouts';
 
-const mocks = vi.hoisted(() => {
+const mocks = await vi.hoisted(async () => {
+    const { Cluster } = await import('@utils/cluster');
     const queue = vi.fn((task: () => Promise<unknown>) => task());
     return {
         createRateLimitedQueue: vi.fn(() => queue),
         fetchRawTransaction: vi.fn(),
-        getCompiledInstructionSummaries: vi.fn(),
+        getInstructionSummaries: vi.fn(),
         logWarning: vi.fn(),
         queue,
-        useCluster: vi.fn(() => ({ url: 'https://api.devnet.solana.com' })),
+        useCluster: vi.fn(() => ({ cluster: Cluster.Devnet, url: 'https://api.devnet.solana.com' })),
     };
 });
 
 vi.mock('@entities/transaction-data', () => ({
     fetchRawTransaction: mocks.fetchRawTransaction,
-    getCompiledInstructionSummaries: mocks.getCompiledInstructionSummaries,
+    getInstructionSummaries: mocks.getInstructionSummaries,
 }));
 vi.mock('@providers/cluster', () => ({ useCluster: mocks.useCluster }));
 vi.mock('@/app/shared/lib/logger', () => ({ Logger: { warn: mocks.logWarning } }));
@@ -34,6 +39,10 @@ import { type RowTransactionState, useRowTransaction } from '../use-row-transact
 const wrapper = swrWrapper({ ...FAST_RETRY, dedupingInterval: 0 });
 
 const MESSAGE_BYTES = new Uint8Array([1, 2, 3]);
+const INSTRUCTIONS: RawInstruction[] = [
+    { accounts: [], data: new Uint8Array([1]), programAddress: address(gen.address(1)) },
+];
+const RAW = { messageBytes: MESSAGE_BYTES, parsedTransaction: { instructions: INSTRUCTIONS } };
 const SUMMARIES = [{ name: 'Transfer', programName: 'System Program' }];
 // The first attempt and the three automatic retries.
 const ATTEMPTS_PER_CHAIN = 4;
@@ -45,22 +54,22 @@ afterEach(() => {
 });
 
 describe('useRowTransaction', () => {
-    it('should return the message bytes and the summaries read from them', async () => {
-        mocks.fetchRawTransaction.mockResolvedValue({ messageBytes: MESSAGE_BYTES });
-        mocks.getCompiledInstructionSummaries.mockReturnValue(SUMMARIES);
+    it('should return the message bytes and the summaries of the parsed instructions', async () => {
+        mocks.fetchRawTransaction.mockResolvedValue(RAW);
+        mocks.getInstructionSummaries.mockReturnValue(SUMMARIES);
 
         const { result } = renderHook(() => useRowTransaction('sig'), { wrapper });
 
         await waitForHook(() =>
             expect(result.current).toEqual({ messageBytes: MESSAGE_BYTES, status: 'loaded', summaries: SUMMARIES }),
         );
-        expect(mocks.getCompiledInstructionSummaries).toHaveBeenCalledWith(MESSAGE_BYTES);
+        expect(mocks.getInstructionSummaries).toHaveBeenCalledWith(Cluster.Devnet, INSTRUCTIONS);
         expect(mocks.fetchRawTransaction).toHaveBeenCalledOnce();
     });
 
     it('should fail, not load an empty row, when the summaries throw', async () => {
-        mocks.fetchRawTransaction.mockResolvedValue({ messageBytes: MESSAGE_BYTES });
-        mocks.getCompiledInstructionSummaries.mockImplementation(() => {
+        mocks.fetchRawTransaction.mockResolvedValue(RAW);
+        mocks.getInstructionSummaries.mockImplementation(() => {
             throw new Error('summary failed');
         });
 
@@ -167,10 +176,10 @@ describe('useRowTransaction', () => {
         mocks.fetchRawTransaction.mockImplementation(
             async (_url: string, _signature: string, { abortSignal }: { abortSignal: AbortSignal }) => {
                 abortSignal.throwIfAborted();
-                return { messageBytes: MESSAGE_BYTES };
+                return RAW;
             },
         );
-        mocks.getCompiledInstructionSummaries.mockReturnValue(SUMMARIES);
+        mocks.getInstructionSummaries.mockReturnValue(SUMMARIES);
 
         const { result } = renderHook(() => useRowTransaction('sig'), { wrapper });
         await act(() => vi.advanceTimersByTimeAsync(UPSTREAM_TIMEOUT_MS + 1));
@@ -193,11 +202,11 @@ describe('useRowTransaction', () => {
 
     it('should load when Retry follows a recovered RPC', async () => {
         mocks.fetchRawTransaction.mockRejectedValue(new Error('HTTP error (429)'));
-        mocks.getCompiledInstructionSummaries.mockReturnValue(SUMMARIES);
+        mocks.getInstructionSummaries.mockReturnValue(SUMMARIES);
 
         const { result } = renderHook(() => useRowTransaction('sig'), { wrapper });
         const failed = await waitForHook(() => failedState(result.current));
-        mocks.fetchRawTransaction.mockResolvedValue({ messageBytes: MESSAGE_BYTES });
+        mocks.fetchRawTransaction.mockResolvedValue(RAW);
         act(() => failed.retry());
 
         await waitForHook(() => expect(result.current.status).toBe('loaded'));
@@ -222,12 +231,12 @@ describe('useRowTransaction', () => {
         const { result } = renderHook(() => useRowTransaction('sig'), { wrapper });
 
         await waitForHook(() => expect(result.current.status).toBe('failed'));
-        expect(mocks.getCompiledInstructionSummaries).not.toHaveBeenCalled();
+        expect(mocks.getInstructionSummaries).not.toHaveBeenCalled();
     });
 
     it('should fetch only once enabled', async () => {
-        mocks.fetchRawTransaction.mockResolvedValue({ messageBytes: MESSAGE_BYTES });
-        mocks.getCompiledInstructionSummaries.mockReturnValue(SUMMARIES);
+        mocks.fetchRawTransaction.mockResolvedValue(RAW);
+        mocks.getInstructionSummaries.mockReturnValue(SUMMARIES);
 
         const { rerender, result } = renderHook(({ enabled }) => useRowTransaction('sig', enabled), {
             initialProps: { enabled: false },
@@ -243,16 +252,31 @@ describe('useRowTransaction', () => {
     });
 
     it('should fetch with the new URL after the cluster changes', async () => {
-        mocks.fetchRawTransaction.mockResolvedValue({ messageBytes: MESSAGE_BYTES });
-        mocks.getCompiledInstructionSummaries.mockReturnValue(SUMMARIES);
+        mocks.fetchRawTransaction.mockResolvedValue(RAW);
+        mocks.getInstructionSummaries.mockReturnValue(SUMMARIES);
 
         const { rerender, result } = renderHook(() => useRowTransaction('sig'), { wrapper });
         await waitForHook(() => expect(result.current.status).toBe('loaded'));
-        mocks.useCluster.mockReturnValue({ url: 'http://localhost:8899' });
+        mocks.useCluster.mockReturnValue({ cluster: Cluster.Custom, url: 'http://localhost:8899' });
         rerender();
 
         await waitForHook(() => expect(mocks.fetchRawTransaction).toHaveBeenCalledTimes(2));
         expect(mocks.fetchRawTransaction).toHaveBeenLastCalledWith('http://localhost:8899', 'sig', expect.anything());
+    });
+
+    it('should summarize for the new cluster when the URL stays the same', async () => {
+        mocks.fetchRawTransaction.mockResolvedValue(RAW);
+        mocks.getInstructionSummaries.mockImplementation((cluster: Cluster) =>
+            cluster === Cluster.Devnet ? SUMMARIES : [{ name: 'Transfer', programName: 'Unknown Program' }],
+        );
+        mocks.useCluster.mockReturnValue({ cluster: Cluster.Custom, url: DEVNET_URL });
+
+        const { rerender, result } = renderHook(() => useRowTransaction('sig'), { wrapper });
+        await waitForHook(() => expect(result.current.status).toBe('loaded'));
+        mocks.useCluster.mockReturnValue({ cluster: Cluster.Devnet, url: DEVNET_URL });
+        rerender();
+
+        await waitForHook(() => expect(result.current).toMatchObject({ summaries: SUMMARIES }));
     });
 
     it('should show loading, not failed, after a failed row moves to another cluster', async () => {
@@ -261,18 +285,18 @@ describe('useRowTransaction', () => {
         const { rerender, result } = renderHook(() => useRowTransaction('sig'), { wrapper });
         await waitForHook(() => expect(result.current.status).toBe('failed'));
         mocks.fetchRawTransaction.mockReturnValue(new Promise(() => {}));
-        mocks.useCluster.mockReturnValue({ url: 'http://localhost:8899' });
+        mocks.useCluster.mockReturnValue({ cluster: Cluster.Custom, url: 'http://localhost:8899' });
         rerender();
 
         expect(result.current).toEqual({ status: 'loading' });
     });
 
     it('should share one queue per cluster', async () => {
-        mocks.fetchRawTransaction.mockResolvedValue({ messageBytes: MESSAGE_BYTES });
-        mocks.getCompiledInstructionSummaries.mockReturnValue(SUMMARIES);
+        mocks.fetchRawTransaction.mockResolvedValue(RAW);
+        mocks.getInstructionSummaries.mockReturnValue(SUMMARIES);
 
         // The module keeps each cluster's queue across tests, so no other test may use these two URLs.
-        mocks.useCluster.mockReturnValue({ url: 'https://api.mainnet-beta.solana.com' });
+        mocks.useCluster.mockReturnValue({ cluster: Cluster.Mainnet, url: 'https://api.mainnet-beta.solana.com' });
         const { result: mainnetRows, unmount } = renderHook(
             () => [useRowTransaction('sig-1').status, useRowTransaction('sig-2').status],
             { wrapper },
@@ -280,7 +304,7 @@ describe('useRowTransaction', () => {
         await waitForHook(() => expect(mainnetRows.current).toEqual(['loaded', 'loaded']));
         unmount();
 
-        mocks.useCluster.mockReturnValue({ url: 'https://api.testnet.solana.com' });
+        mocks.useCluster.mockReturnValue({ cluster: Cluster.Testnet, url: 'https://api.testnet.solana.com' });
         const { result: testnetRow } = renderHook(() => useRowTransaction('sig-3').status, { wrapper });
         await waitForHook(() => expect(testnetRow.current).toBe('loaded'));
 

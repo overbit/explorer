@@ -17,7 +17,7 @@ STAGE 1 — sync, no I/O                                        per instruction
                                                         ├──→ InstructionNames
   compiled bytes ────────────→ resolveNamesFromData ────┘    { name         }
        (simulation, history rows)                            { programName  }
-                    both call findProgramName → programName   { nameLookup? }
+  Cluster ─→ both call programLabel → programName            { nameLookup? }
 
 STAGE 2 — async, the ONLY I/O in the pipeline                    per transaction, one batch
 ─────────────────────────────────────────────────────────────────────────────
@@ -27,9 +27,12 @@ STAGE 2 — async, the ONLY I/O in the pipeline                    per transacti
 
 STAGE 3 — sync, no I/O                                        per instruction
 ─────────────────────────────────────────────────────────────────────────────
-  (InstructionNames, Map) ──→ applyNameSources · applyNameSourcesToSummaries
+  (InstructionNames, Map, Cluster) ──→ applyNameSources · applyNameSourcesToSummaries
                                     └─→ NAME_SOURCES, first hit wins
 ```
+
+In stage 3, `programLabelOrIdlName` keeps the label that `programLabel` gives a program on the cluster, and
+takes the IDL name only for a program with no label there.
 
 `name` and `programName` are required keys holding `string | undefined`, not optional keys — see the
 comment on `ResolvedNames` in `lib/types.ts` for why that distinction is load-bearing. Only `nameLookup`
@@ -39,16 +42,16 @@ Stages 2 and 3 are wrapped together by the hooks the barrel exports, so a consum
 
 | Surface | Stage 1 | Stages 2 + 3 |
 | --- | --- | --- |
-| account-page transaction history | `getCompiledInstructionSummaries` | `useResolvedSummaryNames` |
+| account-page transaction history | `getInstructionSummaries` | `useResolvedSummaryNames` |
 | CU profiling chart and Logs card on the transaction page | `toNamedInstruction` | `useTransactionInstructionNames` |
 | instruction simulation | `resolveNamesFromData` | `useResolvedInstructionNames` |
 | transaction-share OG image | `getInstructionSummaries` | `getIdlNames` + `applyNameSourcesToSummaries` |
 
-Those four are the only consumers. `getInstructionSummaries` calls `resolveInstructionNames` per
-instruction and adds the sentinels. `getCompiledInstructionSummaries` does the same from a wire message
-with `resolveNamesFromData`, so every history-row name comes from a name source. The CU chart and the Logs
-card call `useTransactionInstructionNames`, which runs `toNamedInstruction` on each instruction, so they
-keep the `undefined` and show their own fallback.
+Those four are the only consumers. For a `TransactionWithMeta`, `getInstructionSummaries` calls
+`resolveInstructionNames` per instruction and adds the sentinels. For the instructions of a `ParsedTransaction`
+decoded from wire bytes, it does the same with `resolveNamesFromData`, so every history-row name comes from a
+name source. The CU chart and the Logs card call `useTransactionInstructionNames`, which runs
+`toNamedInstruction` on each instruction, so they keep the `undefined` and show their own fallback.
 
 The OG image is the first consumer that runs **server side**. Every other one reaches stages 2 and 3
 through a hook, which a route handler cannot call, so it runs both itself: stage 2 through `getIdlNames`
@@ -185,9 +188,7 @@ around it, while its tooltip shows one row alone, where `Instruction #4` identif
 needs one.
 
 Within the pipeline, `toSummary` is the only place those sentinels are introduced. Everything
-upstream of it returns `undefined`. `getProgramName` in `lib/get-program-name.ts` also defaults to
-`UNKNOWN_PROGRAM_NAME`, but it serves callers outside naming; the pipeline uses its `findProgramName`
-sibling, which returns `undefined`.
+upstream of it returns `undefined`.
 
 ## Everything else
 

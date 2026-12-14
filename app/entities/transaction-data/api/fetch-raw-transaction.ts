@@ -1,20 +1,17 @@
+import { fromRpcTransaction } from '@explorer/parsers/transaction';
 import {
     createSolanaRpc,
     decodeTransactionFromRpcResponse,
-    getBase58Decoder,
     getTransactionSize,
     MAX_SUPPORTED_TRANSACTION_VERSION,
     signature as createSignature,
-    type Transaction,
 } from '@solana/kit';
 import { type DecompileArgs, type Finality, PublicKey, TransactionMessage, VersionedMessage } from '@solana/web3.js';
-
-import { readV1TransactionConfig } from '@/app/shared/lib/v1-message-bridge';
 
 import type { RawTransaction } from '../model/types';
 
 /**
- * Fetches a transaction's wire bytes and metadata for the inspector and the download button.
+ * Fetches the raw bytes of a transaction and parses them.
  *
  * `base64` encoding rather than `json` so the bytes are the ones the network holds: they are what
  * the download button writes, and the only representation a v1 transaction has here — web3.js
@@ -43,8 +40,8 @@ export async function fetchRawTransaction(
     const { compiledMessage, transaction } = decodeTransactionFromRpcResponse(response);
     // The decoded message bytes are a view over the response buffer; copy so callers own theirs.
     const messageBytes = new Uint8Array(transaction.messageBytes);
-    const signatures = toBase58Signatures(transaction.signatures);
     const meta = response.meta;
+    const parsedTransaction = fromRpcTransaction(response);
 
     const base = {
         blockTime: response.blockTime === null ? undefined : Number(response.blockTime),
@@ -68,17 +65,13 @@ export async function fetchRawTransaction(
                   preBalances: meta.preBalances.map(Number),
               }
             : undefined,
+        parsedTransaction,
         serializedSize: getTransactionSize(transaction),
-        signatures,
         slot: Number(response.slot),
     };
 
     if (compiledMessage.version === 1) {
-        return {
-            ...base,
-            transactionConfig: readV1TransactionConfig(compiledMessage, { module: '[transaction-data]', signature }),
-            version: 1,
-        };
+        return { ...base, version: 1 };
     }
 
     return {
@@ -86,19 +79,6 @@ export async function fetchRawTransaction(
         ...decodeWithWeb3(messageBytes, meta?.loadedAddresses),
         version: compiledMessage.version,
     };
-}
-
-/**
- * Renders a transaction's signatures in signer order.
- *
- * The map is insertion-ordered, matching the message's signer order. A signer slot that has not
- * been signed holds no bytes at all, which consumers render as missing rather than as a signature
- * that fails to verify.
- */
-function toBase58Signatures(signatures: Transaction['signatures']): (string | undefined)[] {
-    const base58Decoder = getBase58Decoder();
-
-    return Object.values(signatures).map(signature => (signature ? base58Decoder.decode(signature) : undefined));
 }
 
 type RpcLoadedAddresses = Readonly<{ readonly: readonly string[]; writable: readonly string[] }>;

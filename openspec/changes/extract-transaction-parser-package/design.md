@@ -43,7 +43,7 @@ export type ParsedTransaction<TInstruction extends TransactionInstruction = Tran
 - `config` sits on the v1 arm and is required, because every v1 message carries a config mask. A mask that
   declares no limits reads as `{}`. Agave sends `transactionConfig` on every v1 RPC message too.
 - `TransactionConfig` repeats kit's `V1TransactionConfig` field for field, under a name the union can use on
-  any version. kit does export that type, so the comment in `v1-message-bridge.ts` saying otherwise is stale.
+  any version.
 
 The union does not carry `meta`. Balances, inner instructions, consumed compute units and the fee are
 execution results.
@@ -84,22 +84,34 @@ version, whether the response reports it or the wire bytes encode it.
 The second half is payload work: signature statuses, `SafeNumeric` coercion, the status arm. None of it
 differs by version, so it stays and runs on the result of `fromRpcTransaction`.
 
+The MCP normalizer passes a missing version as `legacy` and reports `null`, which keeps the master payload for
+that response.
+
 The package resolves accounts with one internal `resolveAccounts(params)` that branches on `version`. Its
 helper `resolveStaticAccounts(staticKeys, header)` classifies the static keys.
+
+A v0 response that reads lookup tables but has no `meta.loadedAddresses` throws `MissingLoadedAddressesError`.
+The deleted `resolveV0Accounts` used only the static keys and logged a warning. It failed with a generic
+`INTERNAL_ERROR` when an instruction used a loaded account, and returned a payload without the loaded accounts
+otherwise. The MCP maps the error to `INTERNAL_ERROR`, because the RPC response is incomplete.
+`CURRENTLY_UNSUPPORTED` would be wrong: v0 with lookup tables is supported.
+
+A v1 `json` or `jsonParsed` response without `transactionConfig` throws `MissingTransactionConfigError`. Agave
+sends the field on every v1 message, and decoding reads a missing one as a config that declares no limits, so a
+limit the RPC dropped would show as the runtime default. The MCP maps the error to `INTERNAL_ERROR`.
 
 ## Usage
 
 | Consumer | Encoding | File | Entry point |
 | --- | --- | --- | --- |
 | MCP | `json` | `packages/entity-inspector/src/transactions/normalizer.ts` | `fromRpcTransaction` |
-| Transaction detail page | `jsonParsed` | `app/entities/transaction-data/lib/adapt-parsed-transaction.ts` | `fromRpcTransaction` |
+| Transaction detail page | `base64` | `app/entities/transaction-data/api/fetch-raw-transaction.ts` | `fromRpcTransaction` |
 | Block page | `base64` | `app/entities/block-data/api/fetch-block.ts` | `fromRpcTransaction` |
 | Inspector | pasted message bytes | `app/components/inspector/` | `fromMessageBytes` |
 
 - **MCP.** `build-payload.ts` still maps the result into the wire shapes (`program_id`, base58 `data`,
   `inner_instructions`) that the byte-identical rule pins.
-- **Transaction detail page.** This is where the config kit already types on the response stops being thrown
-  away.
+- **Transaction detail page.** Parses the base64 response the download button and the inspector already fetch, the same encoding as the block page.
 - **Inspector.** The one caller that starts from bytes rather than a response. A v0 message that loads accounts
   from lookup tables needs them resolved first. The inspector reads the table addresses from the decoded
   message, fetches the tables, then passes `loadedAddresses`. Without `loadedAddresses`, parsing throws.
