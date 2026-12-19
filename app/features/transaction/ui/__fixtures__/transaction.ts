@@ -3,10 +3,17 @@ import type { TransactionWithMeta } from '@entities/transaction-data';
 import type { RawTransaction } from '@entities/transaction-data';
 import {
     createV1TransactionBytes,
+    createV2TransactionBytes,
     createWeb3TransactionBytes,
 } from '@entities/transaction-data/__fixtures__/wire-transactions';
-import { fromRpcTransaction } from '@explorer/parsers/transaction';
+import {
+    decodeWireTransaction,
+    fromRpcTransaction,
+    SIGNATURE_SCHEME,
+    toV1MessageBytes,
+} from '@explorer/parsers/transaction';
 import { PublicKey, SystemProgram, TransactionMessage, VersionedMessage } from '@solana/web3.js';
+import { LEGACY_MEMO_PROGRAM_ADDRESS_V1 } from '@solana-program/memo';
 import {
     mockParsedTransactionDetails,
     mockRawTransactionDetails,
@@ -14,7 +21,6 @@ import {
 } from '@storybook-config/__fixtures__/transactions';
 
 import { toBase64 } from '@/app/shared/lib/bytes';
-import { parseTransactionBytes } from '@/app/shared/lib/parse-transaction-bytes';
 
 export { DEFAULT_SIGNATURE };
 
@@ -100,9 +106,59 @@ const BASE_TX = {
 
 export const MOCK_PARSED_TX = mockParsedTransactionDetails({ transactionWithMeta: BASE_TX });
 
+/** A transaction whose RPC returned no logs, like a v2 transaction. The Logs section hides for it. */
+export const MOCK_NO_LOGS_TX = mockParsedTransactionDetails({
+    transactionWithMeta: {
+        ...BASE_TX,
+        meta: { ...BASE_TX.meta, logMessages: null } as unknown as TransactionWithMeta['meta'],
+    },
+});
+
+/** A transaction whose RPC returned an empty log array. The Logs section hides for it too. */
+export const MOCK_EMPTY_LOGS_TX = mockParsedTransactionDetails({
+    transactionWithMeta: {
+        ...BASE_TX,
+        meta: { ...BASE_TX.meta, logMessages: [] } as unknown as TransactionWithMeta['meta'],
+    },
+});
+
+/** A transaction whose first instruction failed before it logged anything. */
+export const MOCK_EMPTY_LOGS_FAILED_TX = mockParsedTransactionDetails({
+    transactionWithMeta: {
+        ...BASE_TX,
+        meta: {
+            ...BASE_TX.meta,
+            err: { InstructionError: [0, 'InvalidAccountData'] },
+            logMessages: [],
+        } as unknown as TransactionWithMeta['meta'],
+    },
+});
+
 /** The transfer with a fee above its single signer's base fee, so a priority fee derived from it is not 0. */
 export const MOCK_PARSED_PRIORITY_FEE_TX = mockParsedTransactionDetails({
     transactionWithMeta: { ...BASE_TX, meta: { ...BASE_TX.meta, fee: 15_000 } } as unknown as TransactionWithMeta,
+});
+
+export const MEMO_TEXT = 'PAYOUT-EX-abac8c1d-741d-4d1c-af22-07dece7c0518';
+
+export const MOCK_PARSED_MEMO_TX = mockParsedTransactionDetails({
+    transactionWithMeta: {
+        ...BASE_TX,
+        transaction: {
+            ...BASE_TX.transaction,
+            message: {
+                ...BASE_TX.transaction.message,
+                instructions: [
+                    ...BASE_TX.transaction.message.instructions,
+                    {
+                        parsed: MEMO_TEXT,
+                        program: 'spl-memo',
+                        programId: new PublicKey(LEGACY_MEMO_PROGRAM_ADDRESS_V1),
+                    },
+                ],
+            },
+        },
+    },
 });
 
 export const MOCK_PARSED_TX_NO_BLOCK_TIME = mockParsedTransactionDetails({
@@ -126,22 +182,21 @@ export const MOCK_FAILED_TX = mockParsedTransactionDetails({
 
 // Built from real wire bytes rather than hand-picked numbers, so the size and the compute unit limit the
 // summary renders are the ones these bytes actually carry.
-function createLegacyRawTransaction(bytes: Uint8Array): RawTransaction {
-    const messageBytes = parseTransactionBytes(bytes).messageBytes;
-    const message = VersionedMessage.deserialize(messageBytes);
+function createRawTransaction(bytes: Uint8Array): RawTransaction {
+    const { messageBytes, version } = decodeWireTransaction(bytes);
+    const message = VersionedMessage.deserialize(version === 2 ? toV1MessageBytes(messageBytes) : messageBytes);
 
     return {
         message,
         messageBytes,
-        parsedTransaction: fromRpcTransaction({ transaction: [toBase64(bytes), 'base64'], version: 'legacy' }),
+        parsedTransaction: fromRpcTransaction({ transaction: [toBase64(bytes), 'base64'] }),
         serializedSize: bytes.length,
         slot: 372_654_321,
         transaction: TransactionMessage.decompile(message),
-        version: 'legacy',
     };
 }
 
-const RAW_TX = createLegacyRawTransaction(createWeb3TransactionBytes('legacy'));
+const RAW_TX = createRawTransaction(createWeb3TransactionBytes('legacy'));
 
 export const MOCK_RAW_TX = mockRawTransactionDetails({ raw: { ...RAW_TX, blockTime: 1_716_000_000 } });
 
@@ -149,7 +204,7 @@ export const MOCK_RAW_TX_NO_BLOCK_TIME = mockRawTransactionDetails({ raw: RAW_TX
 
 /** Accurately budgeted: requests 1,000 compute units for a transfer that consumes 150 of them. */
 export const MOCK_RAW_TIGHT_BUDGET_TX = mockRawTransactionDetails({
-    raw: createLegacyRawTransaction(createWeb3TransactionBytes('legacy', { computeUnitLimit: 1_000 })),
+    raw: createRawTransaction(createWeb3TransactionBytes('legacy', { computeUnitLimit: 1_000 })),
 });
 
 /**
@@ -158,22 +213,12 @@ export const MOCK_RAW_TIGHT_BUDGET_TX = mockRawTransactionDetails({
  * on, blows up.
  */
 export const MOCK_RAW_LOOSE_BUDGET_TX = mockRawTransactionDetails({
-    raw: createLegacyRawTransaction(createWeb3TransactionBytes('legacy', { computeUnitLimit: 200_000 })),
+    raw: createRawTransaction(createWeb3TransactionBytes('legacy', { computeUnitLimit: 200_000 })),
 });
-
-function createV1RawTransaction(bytes: Uint8Array): RawTransaction {
-    return {
-        messageBytes: parseTransactionBytes(bytes).messageBytes,
-        parsedTransaction: fromRpcTransaction({ transaction: [toBase64(bytes), 'base64'], version: 1 }),
-        serializedSize: bytes.length,
-        slot: 372_654_321,
-        version: 1,
-    };
-}
 
 /** A v1 transaction whose message declares no resource limits. */
 export const MOCK_RAW_V1_NO_LIMIT_TX = mockRawTransactionDetails({
-    raw: createV1RawTransaction(createV1TransactionBytes({})),
+    raw: createRawTransaction(createV1TransactionBytes({})),
 });
 
 /**
@@ -188,20 +233,13 @@ export const MOCK_PARSED_V1_NO_LIMIT_TX = mockParsedTransactionDetails({
     } as unknown as TransactionWithMeta,
 });
 
-export const MOCK_NO_LOGS_TX = mockParsedTransactionDetails({
-    transactionWithMeta: {
-        ...BASE_TX,
-        meta: { ...BASE_TX.meta, logMessages: null } as unknown as TransactionWithMeta['meta'],
-    },
-});
-
 export const MOCK_PARSED_V1_TX = mockParsedTransactionDetails({
     transactionWithMeta: { ...BASE_TX, version: 1 } as unknown as TransactionWithMeta,
 });
 
 /** A v1 transaction declaring every resource limit with a distinct value, so a value in the wrong row shows. */
 export const MOCK_RAW_V1_TX = mockRawTransactionDetails({
-    raw: createV1RawTransaction(
+    raw: createRawTransaction(
         createV1TransactionBytes({
             computeUnitLimit: 8442,
             heapSize: 262_144,
@@ -209,4 +247,12 @@ export const MOCK_RAW_V1_TX = mockRawTransactionDetails({
             priorityFeeLamports: 10_000n,
         }),
     ),
+});
+
+export const MOCK_PARSED_V2_TX = mockParsedTransactionDetails({
+    transactionWithMeta: { ...BASE_TX, version: 2 } as unknown as TransactionWithMeta,
+});
+
+export const MOCK_RAW_V2_TX = mockRawTransactionDetails({
+    raw: createRawTransaction(createV2TransactionBytes(SIGNATURE_SCHEME.ed25519)),
 });

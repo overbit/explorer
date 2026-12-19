@@ -3,6 +3,7 @@ import { Cluster, ClusterStatus } from '@utils/cluster';
 import type { SWRConfiguration } from 'swr';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { reported } from '@/app/__tests__/rpc-errors';
 import {
     type ClusterContext,
     clusterContext,
@@ -223,11 +224,12 @@ describe('useSupply', () => {
         await waitForHook(() => expect(mocks.getRpc).toHaveBeenCalledWith(LOCAL_URL));
     });
 
-    // Each needs someone to change configuration first, so a retry re-asks for the same answer. The
-    // route logged both, so a client report would turn one outage into one report per visitor.
+    // A retry re-asks for the same answer. The route logged each, so a client report would turn one
+    // outage into one report per visitor.
     it.each([
         ['a call the node refuses to serve', 502],
         ['a cluster with no endpoint configured', 500],
+        ['a cluster that does not serve getSupply', 501],
     ])('should neither retry nor report %s, which the route already logged', async (_reason, status) => {
         fetchMock.mockResolvedValue({ ok: false, status } as Response);
 
@@ -277,10 +279,7 @@ describe('useSupply', () => {
         expect(fetchMock).toHaveBeenCalledTimes(1);
         expect(Logger.warn).toHaveBeenCalledWith(
             expect.any(String),
-            expect.objectContaining({
-                sentry: true,
-                sentryExtras: expect.objectContaining({ cluster: Cluster.Mainnet, status: 400 }),
-            }),
+            reported({ cluster: Cluster.Mainnet, status: 400 }),
         );
     });
 
@@ -332,13 +331,7 @@ describe('useSupply', () => {
 
         expect(fetchMock).toHaveBeenCalledTimes(1);
         expect(Logger.error).toHaveBeenCalledTimes(1);
-        expect(Logger.error).toHaveBeenCalledWith(
-            expect.any(Error),
-            expect.objectContaining({
-                sentry: true,
-                sentryExtras: expect.objectContaining({ cluster: Cluster.Mainnet }),
-            }),
-        );
+        expect(Logger.error).toHaveBeenCalledWith(expect.any(Error), reported({ cluster: Cluster.Mainnet }));
     });
 
     it("should not retry at the visitor's own node, where each attempt is another scan", async () => {
@@ -368,13 +361,7 @@ describe('useSupply', () => {
         const { result } = renderSupply();
         await waitForHook(() => expect(result.current.kind).toBe('failed'));
 
-        expect(Logger.error).toHaveBeenCalledWith(
-            expect.any(Error),
-            expect.objectContaining({
-                sentry: true,
-                sentryExtras: expect.objectContaining({ cluster: Cluster.Devnet }),
-            }),
-        );
+        expect(Logger.error).toHaveBeenCalledWith(expect.any(Error), reported({ cluster: Cluster.Devnet }));
     });
 
     it('should keep supply already in hand when a revalidation fails', async () => {

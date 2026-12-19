@@ -3,6 +3,7 @@ import { ManifestDetailsCard } from '@components/instruction/manifest/ManifestDe
 import { TokenDetailsCard } from '@components/instruction/token/TokenDetailsCard';
 import { getTokenIxValidator } from '@components/instruction/token/types';
 import {
+    instructionFetchResultOf,
     type InstructionNode,
     LoadingDetailsCard,
     NameOnlyDetailsCard,
@@ -14,7 +15,7 @@ import {
     UnknownDetailsCard,
     useInstructionSurface,
 } from '@entities/instruction-card';
-import { type InstructionFetchResult, InstructionIntentProvider } from '@entities/instruction-intent';
+import { InstructionIntentProvider } from '@entities/instruction-intent';
 import {
     type DispatchResult,
     type InstructionParser,
@@ -25,7 +26,6 @@ import {
     useInstructionParser,
 } from '@entities/instruction-parser';
 import type { STAKE_PROGRAM_LABEL, VOTE_PROGRAM_LABEL } from '@explorer/parsers';
-import { toKitInstruction } from '@explorer/parsers/compat';
 import { systemInstructionParser } from '@explorer/parsers/programs/system';
 import { AddressLookupTableDetailsCard } from '@features/decode-instruction-address-lookup-table';
 import { AssociatedTokenDetailsCard } from '@features/decode-instruction-associated-token';
@@ -95,11 +95,8 @@ function InstructionIntentScope({ node, children }: { node: InstructionNode; chi
     const { rawInstructions } = useInstructionSurface();
     const rawSource = rawSourceOf(node, rawInstructions);
     const parsedIx = parsedInstructionOf(node, rawSource);
-    const ixFetchResult = React.useMemo<InstructionFetchResult>(
-        () =>
-            parsedIx
-                ? { instruction: toKitInstruction(parsedIx), status: 'success' }
-                : { status: rawSource.kind === 'fetchable' ? 'loading' : 'failed' },
+    const ixFetchResult = React.useMemo(
+        () => instructionFetchResultOf(parsedIx, rawSource.kind),
         [parsedIx, rawSource.kind],
     );
 
@@ -130,7 +127,7 @@ function ProgramCard({ node }: { node: InstructionNode }) {
             <UnknownDetailsCard node={node} />
         );
 
-    // Fork-specific Manifest and wrapper instructions use their native decoder, not the generic IDL fallback.
+    // Manifest and wrapper instructions use their native decoder before the generic IDL fallback.
     if (rawNode && (isManifestProgramId(node.programId) || isManifestWrapperProgramId(node.programId))) {
         return <ManifestDetailsCard node={rawNode} fallback={fallback} />;
     }

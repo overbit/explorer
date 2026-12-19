@@ -17,7 +17,6 @@ vi.mock('@features/account-share/server', () => ({
     loadOgGlows: mocks.loadOgGlows,
 }));
 vi.mock('@/app/shared/lib/og/fonts', () => ({ loadOgFonts: mocks.loadOgFonts }));
-vi.mock('@/app/shared/lib/logger', () => ({ Logger: { error: vi.fn(), info: vi.fn(), warn: vi.fn() } }));
 
 import { GET } from '../route';
 
@@ -81,6 +80,13 @@ describe('GET /og/account/[address]', () => {
 
         expect(response.status).toBe(200);
         expect(mocks.getAccountShareData).toHaveBeenCalledWith(ADDRESS, Cluster.Devnet);
+    });
+
+    it('should resolve against edgenet when the cluster param is edgenet', async () => {
+        const response = await get(`/og/account/${ADDRESS}?cluster=edgenet`);
+
+        expect(response.status).toBe(200);
+        expect(mocks.getAccountShareData).toHaveBeenCalledWith(ADDRESS, Cluster.Edgenet);
     });
 
     it('should return 400 for an unknown cluster slug', async () => {

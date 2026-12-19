@@ -1,15 +1,17 @@
 /* eslint-disable no-restricted-syntax -- test assertions use RegExp for pattern matching */
 import { gen } from '@__fixtures__/gen';
+import { makeInstruction } from '@__fixtures__/instruction';
+import { makeAccount } from '@entities/account/__fixtures__/account';
 // From the literal's own library-free module: the feature no longer re-exports it, and this spec only needs the
 // program id to build a fixture instruction - not the decoders that `@entities/pmp-account` would pull in.
 import { PMP_ADDRESS } from '@entities/pmp-account/lib/program-address';
+import { compileV0Message } from '@entities/transaction-data/__fixtures__/wire-transactions';
 import { LIGHTHOUSE_ADDRESS, LighthouseDetailsCard } from '@features/decode-instruction-lighthouse';
 import { SystemDetailsCard } from '@features/decode-instruction-system';
 import { useIdlInstructionDecode } from '@features/decode-instruction-with-idl';
 import { MPL_TOKEN_METADATA_PROGRAM_ID } from '@metaplex-foundation/mpl-token-metadata';
 import { getBase58Decoder } from '@solana/kit';
 import {
-    AddressLookupTableAccount,
     type CompiledInnerInstruction,
     Keypair,
     MessageV0,
@@ -34,20 +36,11 @@ import { useAccountInfo, useAddressLookupTables } from '@/app/providers/accounts
 import { FetchStatus } from '@/app/providers/cache';
 import { instructionParserDispatcher } from '@/app/tx/instruction-parser-dispatcher';
 
-import { InstructionsSection } from '../InstructionsSection';
 import { buildMessage, CREATE_ACCOUNT, INNER_INSTRUCTIONS } from './__fixtures__/create-idempotent-tx';
+import { InstructionsSectionFixture } from './__fixtures__/decoded-instructions-section';
+import { buildLookupMessage, lookupTable, TABLE_KEY } from './__fixtures__/lookup-message';
 
-// The IDL tiers read through SWR. The mock returns no data, so instructions render through the dispatcher.
-vi.mock('swr', () => ({
-    __esModule: true,
-    default: vi.fn(() => ({
-        data: undefined,
-        error: undefined,
-        isLoading: false,
-        isValidating: false,
-        mutate: vi.fn(),
-    })),
-}));
+vi.mock('swr', async () => (await import('@/app/__tests__/swr-idle')).idleSwrModule);
 
 vi.mock('@features/decode-instruction-with-idl', async importOriginal => ({
     ...(await importOriginal<typeof import('@features/decode-instruction-with-idl')>()),
@@ -163,7 +156,7 @@ describe('Inspector InstructionsSection with a Token Metadata instruction', () =
 
     test('should check the program of the instruction in the Raw view', async () => {
         vi.mocked(useAccountInfo).mockReturnValue({
-            data: { data: {}, executable: false, lamports: 1, owner: PublicKey.default, pubkey: PublicKey.default },
+            data: makeAccount({ lamports: 1 }),
             status: FetchStatus.Fetched,
         });
         renderSection(buildTokenMetadataMessage([7]));
@@ -189,7 +182,7 @@ describe('Inspector InstructionsSection with address lookup tables', () => {
 
         renderSection(buildLookupMessage());
 
-        expect(screen.getByText(`Failed to fetch address lookup table: ${TABLE_KEY.toBase58()}`)).toBeInTheDocument();
+        expect(screen.getByText(`Could not load address lookup table: ${TABLE_KEY.toBase58()}`)).toBeInTheDocument();
     });
 
     test('should decompile through a resolved table, and only once it resolves', () => {
@@ -199,10 +192,10 @@ describe('Inspector InstructionsSection with address lookup tables', () => {
         expect(screen.queryByText('#1')).not.toBeInTheDocument();
 
         vi.mocked(useAddressLookupTables).mockReturnValue([[lookupTable(), FetchStatus.Fetched]]);
-        rerender(<InstructionsSection message={buildLookupMessage()} />);
+        rerender(<InstructionsSectionFixture message={buildLookupMessage()} />);
 
         expect(screen.getByText('#1')).toBeInTheDocument();
-        expect(screen.queryByText(/Failed to fetch address lookup table/)).not.toBeInTheDocument();
+        expect(screen.queryByText(/Could not load address lookup table/)).not.toBeInTheDocument();
     });
 });
 
@@ -321,16 +314,16 @@ describe('Inspector InstructionsSection with inner instructions', () => {
 
     test('should pass the same instructions to the IDL decoder across a re-render', async () => {
         const message = buildMessage();
-        const section = <InstructionsSection message={message} compiledInnerInstructions={INNER_INSTRUCTIONS} />;
+        const section = <InstructionsSectionFixture message={message} compiledInnerInstructions={INNER_INSTRUCTIONS} />;
 
         const { rerender } = renderWithProviders(section, { dispatcher: instructionParserDispatcher });
         await screen.findByText(/Inner Instructions/i);
 
         vi.mocked(useIdlInstructionDecode).mockClear();
-        rerender(<InstructionsSection message={message} compiledInnerInstructions={INNER_INSTRUCTIONS} />);
+        rerender(<InstructionsSectionFixture message={message} compiledInnerInstructions={INNER_INSTRUCTIONS} />);
         const first = vi.mocked(useIdlInstructionDecode).mock.calls.map(call => call[0].raw);
         vi.mocked(useIdlInstructionDecode).mockClear();
-        rerender(<InstructionsSection message={message} compiledInnerInstructions={INNER_INSTRUCTIONS} />);
+        rerender(<InstructionsSectionFixture message={message} compiledInnerInstructions={INNER_INSTRUCTIONS} />);
         const second = vi.mocked(useIdlInstructionDecode).mock.calls.map(call => call[0].raw);
 
         expect(first).toHaveLength(5);
@@ -347,7 +340,7 @@ describe('Inspector InstructionsSection with inner instructions', () => {
 
 function renderSection(message: MessageV0, compiledInnerInstructions?: CompiledInnerInstruction[]) {
     return renderWithProviders(
-        <InstructionsSection message={message} compiledInnerInstructions={compiledInnerInstructions} />,
+        <InstructionsSectionFixture message={message} compiledInnerInstructions={compiledInnerInstructions} />,
         { dispatcher: instructionParserDispatcher },
     );
 }
@@ -364,16 +357,8 @@ async function findProgramValueCell() {
 // (same fixture as the parser/card tests). No address-table lookups, so the
 // inspector decompiles it without hydrating any tables.
 function buildLighthouseMessage(): MessageV0 {
-    const ix = new TransactionInstruction({
-        data: Buffer.from([15, 0, 0, 166, 238, 134, 18, 0, 0, 0, 0, 3]),
-        keys: [],
-        programId: new PublicKey(LIGHTHOUSE_ADDRESS),
-    });
-    return new TransactionMessage({
-        instructions: [ix],
-        payerKey: Keypair.generate().publicKey,
-        recentBlockhash: PublicKey.default.toBase58(),
-    }).compileToV0Message();
+    const ix = makeInstruction({ data: [15, 0, 0, 166, 238, 134, 18, 0, 0, 0, 0, 3], programId: LIGHTHOUSE_ADDRESS });
+    return compileV0Message(Keypair.generate().publicKey, ix);
 }
 
 function buildPmpMessage(data: Uint8Array): MessageV0 {
@@ -385,11 +370,7 @@ function buildPmpMessage(data: Uint8Array): MessageV0 {
         ],
         programId: new PublicKey(PMP_ADDRESS),
     });
-    return new TransactionMessage({
-        instructions: [ix],
-        payerKey: gen.publicKey(0),
-        recentBlockhash: PublicKey.default.toBase58(),
-    }).compileToV0Message();
+    return compileV0Message(gen.publicKey(0), ix);
 }
 
 function buildTokenMetadataMessage(data: number[]): MessageV0 {
@@ -401,53 +382,20 @@ function buildTokenMetadataMessage(data: number[]): MessageV0 {
         ],
         programId: new PublicKey(MPL_TOKEN_METADATA_PROGRAM_ID),
     });
-    return new TransactionMessage({
-        instructions: [ix],
-        payerKey: gen.publicKey(0),
-        recentBlockhash: PublicKey.default.toBase58(),
-    }).compileToV0Message();
+    return compileV0Message(gen.publicKey(0), ix);
 }
 
 function buildEd25519Message(): MessageV0 {
-    const pointingAtInstruction1 = new TransactionInstruction({
-        data: Buffer.from([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0]),
-        keys: [],
-        programId: new PublicKey('Ed25519SigVerify111111111111111111111111111'),
+    const pointingAtInstruction1 = makeInstruction({
+        data: [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0],
+        programId: 'Ed25519SigVerify111111111111111111111111111',
     });
-    const referenced = new TransactionInstruction({ data: Buffer.alloc(96, 7), keys: [], programId: gen.publicKey(3) });
+    const referenced = makeInstruction({ data: Buffer.alloc(96, 7), programId: gen.publicKey(3) });
     return new TransactionMessage({
         instructions: [pointingAtInstruction1, referenced],
         payerKey: gen.publicKey(0),
         recentBlockhash: PublicKey.default.toBase58(),
     }).compileToV0Message();
-}
-
-const TABLE_KEY = new PublicKey('4aa42XQFo45wc2PHQH21vahuyuFYCEZAH4G27xpGYqf6');
-
-function lookupTable(): AddressLookupTableAccount {
-    return new AddressLookupTableAccount({
-        key: TABLE_KEY,
-        state: {
-            addresses: [Keypair.generate().publicKey],
-            deactivationSlot: BigInt('18446744073709551615'),
-            lastExtendedSlot: 372_654_321,
-            lastExtendedSlotStartIndex: 0,
-        },
-    });
-}
-
-// A one-instruction Memo message whose second account comes from the lookup table.
-function buildLookupMessage(): MessageV0 {
-    return new MessageV0({
-        addressTableLookups: [{ accountKey: TABLE_KEY, readonlyIndexes: [], writableIndexes: [0] }],
-        compiledInstructions: [{ accountKeyIndexes: [0, 2], data: new Uint8Array([104, 105]), programIdIndex: 1 }],
-        header: { numReadonlySignedAccounts: 0, numReadonlyUnsignedAccounts: 1, numRequiredSignatures: 1 },
-        recentBlockhash: new PublicKey(new Uint8Array(32)).toBase58(),
-        staticAccountKeys: [
-            new PublicKey('37vWB5RfLRpnhNobhzmwCRGZbynGd4je2NvppSjUsEdJ'),
-            new PublicKey('MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr'),
-        ],
-    });
 }
 
 // One Token program inner instruction with the batch discriminator (255). It contains a single

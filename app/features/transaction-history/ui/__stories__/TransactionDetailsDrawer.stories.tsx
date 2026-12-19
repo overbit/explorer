@@ -1,5 +1,4 @@
 import { MockClusterProvider } from '@storybook-config/__mocks__/MockClusterProvider';
-import { nextjsParameters } from '@storybook-config/decorators';
 import type { Decorator, Meta, StoryObj } from '@storybook-config/types';
 import { expect, fn, userEvent, within } from 'storybook/test';
 
@@ -22,6 +21,7 @@ const withCluster: Decorator = Story => (
 const meta = {
     args: {
         blockTime: BLOCK_TIME,
+        memos: [],
         onOpenChange: fn(),
         open: true,
         rowTransaction: {
@@ -40,7 +40,6 @@ const meta = {
     component: TransactionDetailsDrawer,
     decorators: [withCluster],
     parameters: {
-        ...nextjsParameters,
         viewport: { defaultViewport: 'mobile1' },
     },
     tags: ['autodocs', 'test'],
@@ -55,6 +54,15 @@ export const Default: Story = {
     play: async () => {
         // The drawer renders in a portal outside the story canvas.
         await expect(await within(document.body).findByText('215 bytes')).toBeVisible();
+    },
+};
+
+export const WithMemos: Story = {
+    args: {
+        memos: [
+            { text: 'PAYOUT-EX-4c3424e7-9692-475c-be3f-92b100b8323c', type: 'text' },
+            { text: '0x1796903591fc8ae719b4e63cdafcf2ac82cc8d4918c30e078adf45a980cfe17b', type: 'text' },
+        ],
     },
 };
 
@@ -76,7 +84,7 @@ export const Loading: Story = {
     args: { rowTransaction: { status: 'loading' } },
 };
 
-// No block time and no instructions to list, so the Time row is hidden and Programs shows "---".
+// No block time and no instructions to list, so the Time row is hidden and Programs shows a dash.
 export const Unavailable: Story = {
     args: { blockTime: null, rowTransaction: { messageBytes: MESSAGE_BYTES, status: 'loaded', summaries: [] } },
 };

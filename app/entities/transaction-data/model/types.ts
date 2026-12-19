@@ -1,6 +1,5 @@
 import type { TransactionTokenBalance } from '@entities/token-amount/@x/transaction-data';
 import type { ParsedTransaction, RawInstruction } from '@explorer/parsers/transaction';
-import type { TransactionVersion } from '@solana/kit';
 import type {
     CompiledInnerInstruction,
     ParsedTransactionMeta,
@@ -12,22 +11,27 @@ import type {
 /**
  * A parsed transaction in the shape the transaction detail page consumes.
  *
- * Matches web3.js `ParsedTransactionWithMeta` except for two fields. The version covers v1, which
- * web3.js `TransactionVersion` cannot describe. The token balances hold exact amounts.
+ * Matches web3.js `ParsedTransactionWithMeta` except for the token balances, which hold exact amounts.
+ * The web3.js type stays until the detail page reads kit types (HOO-1174).
  */
-export type TransactionWithMeta = Omit<ParsedTransactionWithMeta, 'meta' | 'version'> & {
+export type TransactionWithMeta = Omit<ParsedTransactionWithMeta, 'meta'> & {
     meta:
         | (Omit<ParsedTransactionMeta, 'postTokenBalances' | 'preTokenBalances'> & {
               postTokenBalances?: TransactionTokenBalance[];
               preTokenBalances?: TransactionTokenBalance[];
           })
         | null;
-    version?: TransactionVersion | undefined;
 };
 
-type RawTransactionBase = {
+/**
+ * A transaction's wire bytes and the parts of its metadata the inspector needs.
+ */
+export type RawTransaction = {
     /** Unix timestamp in seconds. */
     blockTime?: number | undefined;
+    /** For a v2 transaction, web3.js decodes the v1 copy of the message, so `message.version` is 1. */
+    message: VersionedMessage;
+    /** The compiled message as the network holds it. A v2 message keeps its 0x82 version byte. */
     messageBytes: Uint8Array;
     meta?:
         | {
@@ -40,24 +44,9 @@ type RawTransactionBase = {
         | undefined;
     /** Parsed from the same bytes. */
     parsedTransaction: ParsedTransaction<RawInstruction>;
-    /**
-     * Wire size in bytes: signatures plus the compiled message, as the network holds it.
-     *
-     * Kit's `getTransactionSize` over the decoded transaction, so it needs no per-version knowledge
-     * of the envelope — v1 drops the signature-count byte that earlier versions carry.
-     */
+    /** Wire size in bytes: the byte length of the RPC `base64` transaction, signatures included. */
     serializedSize: number;
     /** The slot that confirmed the transaction. */
     slot: number;
+    transaction: TransactionMessage;
 };
-
-/**
- * A transaction's wire bytes and the parts of its metadata the inspector needs.
- *
- * `message` and `transaction` are the web3.js views of the bytes, which web3.js can only build for legacy and v0.
- */
-export type RawTransaction = RawTransactionBase &
-    (
-        | { version: 'legacy' | 0; message: VersionedMessage; transaction: TransactionMessage }
-        | { version: 1; message?: undefined; transaction?: undefined }
-    );

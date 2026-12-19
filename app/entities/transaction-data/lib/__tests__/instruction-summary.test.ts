@@ -1,3 +1,4 @@
+import { buildParsedTransaction } from '@entities/transaction-data/__fixtures__/parsed-transactions';
 import { fromMessageBytes, type RawInstruction } from '@explorer/parsers/transaction';
 import {
     address,
@@ -24,7 +25,12 @@ import { Cluster } from '@utils/cluster';
 import { PROGRAM_NAMES } from '@utils/programs';
 
 import type { TransactionWithMeta } from '../../model/types';
-import { getInstructionSummaries, resolveInstructionNames, resolveNamesFromData } from '../instruction-summary';
+import {
+    getInstructionSummaries,
+    resolveInstructionNames,
+    resolveNamesFromData,
+    toNamedInstruction,
+} from '../instruction-summary';
 import { applyNameSourcesToSummaries } from '../name-sources';
 
 const BASE58_DECODER = getBase58Decoder();
@@ -175,7 +181,7 @@ describe('getInstructionSummaries', () => {
                 programId: SystemProgram.programId,
             } as unknown as ParsedInstruction;
             const version = 1;
-            const results = getInstructionSummaries(Cluster.Mainnet, makeTxWithMeta([ix], version));
+            const results = getInstructionSummaries(Cluster.Mainnet, makeTx([ix], version));
 
             expect(results).toEqual([{ name: 'Transfer', programName: 'System Program' }]);
         });
@@ -302,34 +308,11 @@ describe('resolveNamesFromData', () => {
     });
 });
 
-function makeTx(instructions: (ParsedInstruction | PartiallyDecodedInstruction)[]): TransactionWithMeta {
-    return {
-        meta: null,
-        transaction: {
-            message: {
-                accountKeys: [],
-                instructions,
-            },
-            signatures: [],
-        },
-    } as unknown as TransactionWithMeta;
-}
-
-function makeTxWithMeta(
+function makeTx(
     instructions: (ParsedInstruction | PartiallyDecodedInstruction)[],
-    version: TransactionWithMeta['version'],
+    version: NonNullable<TransactionWithMeta['version']> = 'legacy',
 ): TransactionWithMeta {
-    return {
-        meta: null,
-        transaction: {
-            message: {
-                accountKeys: [],
-                instructions,
-            },
-            signatures: [],
-        },
-        version,
-    } as unknown as TransactionWithMeta;
+    return { ...buildParsedTransaction({ instructions, meta: null }), version };
 }
 
 describe('getInstructionSummaries with package instructions', () => {
@@ -393,6 +376,23 @@ describe('getInstructionSummaries with package instructions', () => {
             { name: 'Transfer', programName: 'System Program' },
             { name: 'Towersync', programName: 'Vote Program' },
         ]);
+    });
+});
+
+describe('toNamedInstruction', () => {
+    it('should name a raw instruction from its program address and data', () => {
+        const data = new Uint8Array([2, 0x40, 0x0d, 0x03, 0x00]);
+        const programAddress = address(ComputeBudgetProgram.programId.toBase58());
+
+        const named = toNamedInstruction(Cluster.Mainnet, { accounts: [], data, programAddress });
+
+        expect(named).toEqual({
+            data,
+            name: undefined,
+            nameLookup: { data, programId: programAddress },
+            programId: ComputeBudgetProgram.programId,
+            programName: 'Compute Budget Program',
+        });
     });
 });
 

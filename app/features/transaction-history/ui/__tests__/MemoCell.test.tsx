@@ -11,6 +11,13 @@ describe('MemoCell', () => {
         expect(screen.queryByText('[5] hello')).not.toBeInTheDocument();
     });
 
+    it('should preserve literal bracketed numbers in parsed memo text', () => {
+        render(<MemoCell memo="Order [42]" parsed />);
+
+        expect(screen.getByText('Order [42]')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Copy memo' })).toBeInTheDocument();
+    });
+
     it('should truncate long memo text in the table', () => {
         render(<MemoCell memo="This memo is longer than twenty-five characters" />);
 

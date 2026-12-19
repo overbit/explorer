@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { createSolanaRpc } from '@solana/kit';
 import { act, renderHook } from '@testing-library/react';
 import { useSearchParams } from 'next/navigation';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -7,21 +8,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_SIGNATURE } from '@/app/__fixtures__/gen';
 import { rpcStub } from '@/app/__tests__/mock-rpc';
 import { waitForHook } from '@/app/__tests__/swr-hook';
+import { V2_INDEX_KEY, V2_TRANSACTION_ID } from '@/app/entities/transaction-data/__fixtures__/wire-transactions';
 import { Cluster } from '@/app/utils/cluster';
 
 const mockSend = vi.fn();
 
-vi.mock('next/navigation', () => ({
-    useSearchParams: vi.fn(() => new URLSearchParams()),
-}));
+vi.mock('next/navigation', () => import('@/app/__tests__/next-navigation'));
 
-vi.mock('@solana/kit', async () => {
-    const actual = await vi.importActual<typeof import('@solana/kit')>('@solana/kit');
-    return {
-        ...actual,
-        createSolanaRpc: vi.fn(() => rpcStub({ getSignatureStatuses: mockSend })),
-    };
-});
+vi.mocked(createSolanaRpc).mockImplementation(() => rpcStub({ getSignatureStatuses: mockSend }) as never);
 
 const NOT_FOUND = { value: [null] };
 const FOUND = { value: [{ confirmationStatus: 'finalized', confirmations: null, err: null, slot: 100 }] };
@@ -75,7 +69,6 @@ describe('useClusterTransactionSearch', () => {
     });
 
     it('should exclude the current cluster from the probe list', async () => {
-        const { createSolanaRpc } = await import('@solana/kit');
         const { useClusterTransactionSearch } = await import('../use-cluster-transaction-search');
 
         renderHook(() => useClusterTransactionSearch(DEFAULT_SIGNATURE, Cluster.Mainnet));
@@ -97,7 +90,6 @@ describe('useClusterTransactionSearch', () => {
                 typeof useSearchParams
             >,
         );
-        const { createSolanaRpc } = await import('@solana/kit');
         const { useClusterTransactionSearch } = await import('../use-cluster-transaction-search');
 
         renderHook(() => useClusterTransactionSearch(DEFAULT_SIGNATURE, Cluster.Custom));
@@ -108,6 +100,16 @@ describe('useClusterTransactionSearch', () => {
 
         expect(vi.mocked(createSolanaRpc).mock.calls.map(([url]) => url)).not.toContain('https://attacker.example/rpc');
         expect(vi.mocked(createSolanaRpc)).toHaveBeenCalledTimes(3);
+    });
+
+    it('should probe other clusters with the index key of a v2 transaction ID', async () => {
+        mockSend.mockResolvedValueOnce(FOUND);
+        const { useClusterTransactionSearch } = await import('../use-cluster-transaction-search');
+
+        const { result } = renderHook(() => useClusterTransactionSearch(V2_TRANSACTION_ID, Cluster.Mainnet));
+
+        await waitForHook(() => expect(result.current.status).toBe('found'));
+        expect(mockSend).toHaveBeenCalledWith([V2_INDEX_KEY], { searchTransactionHistory: true });
     });
 
     it('should continue probing when a cluster errors', async () => {

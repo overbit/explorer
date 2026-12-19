@@ -1,7 +1,8 @@
 import { gen } from '@__fixtures__/gen';
-import { createV0TransactionBytes } from '@__fixtures__/transaction-message';
+import { createUnsignedTransactionBytes } from '@__fixtures__/transaction-message';
 import { type BlockData, type BlockTransaction, isBlockTransaction } from '@entities/block-data';
-import { InvalidTransactionConfigError } from '@explorer/parsers/transaction';
+import { createV2TransactionBytes, V2_INDEX_KEY } from '@entities/transaction-data/__fixtures__/wire-transactions';
+import { getTransactionIndexKey, InvalidTransactionConfigError, SIGNATURE_SCHEME } from '@explorer/parsers/transaction';
 import { AccountRole, type Address, address } from '@solana/kit';
 import { afterEach, assert, describe, expect, it, vi } from 'vitest';
 
@@ -12,7 +13,7 @@ import { Logger } from '@/app/shared/lib/logger';
 import { LEGACY_BLOCK_RESPONSE, V1_BLOCK_RESPONSE } from '../../__fixtures__/block-responses';
 import { fetchBlock } from '../fetch-block';
 
-vi.mock('@solana/kit', async importOriginal => await importOriginal());
+vi.unmock('@solana/kit');
 
 const URL = 'https://mock.rpc';
 const SLOT = 440_572_822;
@@ -37,17 +38,21 @@ const V0_EXTRA_LOADED_ADDRESS = address(gen.address(15));
 const V1_CONFIG_MASK_BYTE_OFFSET = 4;
 const UNKNOWN_CONFIG_MASK_BIT = 0x20;
 
-const V0_TRANSACTION_BYTES = createV0TransactionBytes(V0_FEE_PAYER, {
-    accounts: [
-        {
-            address: V0_LOADED_ADDRESS,
-            addressIndex: 0,
-            lookupTableAddress: V0_LOOKUP_TABLE,
-            role: AccountRole.WRITABLE,
-        },
-    ],
-    data: new Uint8Array([1]),
-    programAddress: V0_PROGRAM,
+const V0_TRANSACTION_BYTES = createUnsignedTransactionBytes({
+    feePayer: V0_FEE_PAYER,
+    instruction: {
+        accounts: [
+            {
+                address: V0_LOADED_ADDRESS,
+                addressIndex: 0,
+                lookupTableAddress: V0_LOOKUP_TABLE,
+                role: AccountRole.WRITABLE,
+            },
+        ],
+        data: new Uint8Array([1]),
+        programAddress: V0_PROGRAM,
+    },
+    version: 0,
 });
 
 function v0BlockResponse(loadedAddresses: { readonly: Address[]; writable: Address[] }) {
@@ -60,6 +65,21 @@ function v0BlockResponse(loadedAddresses: { readonly: Address[]; writable: Addre
                 meta: { ...transaction.meta, loadedAddresses, postBalances: [1, 1], preBalances: [1, 1] },
                 transaction: [toBase64(V0_TRANSACTION_BYTES), 'base64'],
                 version: 0,
+            },
+        ],
+    };
+}
+
+function v2BlockResponse() {
+    const [transaction] = V1_BLOCK_RESPONSE.transactions;
+    assert.isDefined(transaction);
+    return {
+        ...V1_BLOCK_RESPONSE,
+        transactions: [
+            {
+                ...transaction,
+                transaction: [toBase64(createV2TransactionBytes(SIGNATURE_SCHEME.mlDsa44)), 'base64'],
+                version: 2,
             },
         ],
     };
@@ -87,7 +107,7 @@ describe('fetchBlock', () => {
             {
                 commitment: 'confirmed',
                 encoding: 'base64',
-                maxSupportedTransactionVersion: 1,
+                maxSupportedTransactionVersion: 2,
                 rewards: true,
                 transactionDetails: 'full',
             },
@@ -110,6 +130,14 @@ describe('fetchBlock', () => {
         });
         expect(parsedTransaction.instructions).toHaveLength(1);
         expect(parsedTransaction.accounts[2]?.address).toBe('11111111111111111111111111111111');
+    });
+
+    it('should parse a v2 transaction and key it by its index key', async () => {
+        respondWith(v2BlockResponse());
+        const { parsedTransaction } = getTransaction(await fetchBlock(URL, SLOT));
+
+        expect(parsedTransaction).toMatchObject({ config: { computeUnitLimit: 10_000 }, version: 2 });
+        expect(getTransactionIndexKey(parsedTransaction)).toBe(V2_INDEX_KEY);
     });
 
     it('should parse a legacy transaction without a config', async () => {
@@ -274,7 +302,10 @@ describe('fetchBlock', () => {
     it('should render transaction signatures in signer order', async () => {
         respondWith(V1_BLOCK_RESPONSE);
         expect(getTransaction(await fetchBlock(URL, SLOT)).parsedTransaction.signatures).toEqual([
-            '3S16GMLh2fH28SAhXWRRqogYudd8MPvZD39Ee22ZS6F2jeJQLhYNpKfdkZxo49dnKDsoXvtdBxQFRaDbvd1QnZaW',
+            {
+                scheme: SIGNATURE_SCHEME.ed25519,
+                signature: '3S16GMLh2fH28SAhXWRRqogYudd8MPvZD39Ee22ZS6F2jeJQLhYNpKfdkZxo49dnKDsoXvtdBxQFRaDbvd1QnZaW',
+            },
         ]);
     });
 });
