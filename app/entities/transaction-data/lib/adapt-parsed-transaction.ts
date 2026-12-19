@@ -1,12 +1,13 @@
+import { parseTokenBalance } from '@entities/token-amount/@x/transaction-data';
 import type { TransactionVersion } from '@solana/kit';
 import {
     type ParsedInstruction,
     type ParsedMessageAccount,
     type PartiallyDecodedInstruction,
     PublicKey,
-    type TokenBalance,
     type TransactionError,
 } from '@solana/web3.js';
+import { FEE_AMOUNT_KEYS } from '@validators/accounts/token-extension';
 
 import { withNumbersInsteadOfBigInts } from '@/app/shared/lib/bigint-to-number';
 
@@ -86,16 +87,15 @@ export type RpcParsedTransaction = Readonly<{
  * Converts a kit `getTransaction` response into the web3.js-shaped transaction the detail page
  * renders.
  *
- * kit is the only client that can read v1 — web3.js validates the version against a
- * `'legacy' | 0` union and throws on anything newer — but every consumer downstream of the
- * transaction providers is written against web3.js types, so the response is adapted rather
- * than propagated.
+ * The detail page fetches through the kit RPC, but every consumer downstream of the transaction
+ * providers is written against web3.js types, so the response is adapted rather than propagated.
  */
 // web3.js types `blockTime` and `meta` as required `T | null`, so null is the contract here,
 // not a stylistic choice.
 /* eslint-disable unicorn/no-null */
 export function adaptParsedTransaction(response: RpcParsedTransaction): TransactionWithMeta {
     const { message, signatures } = response.transaction;
+    const version = adaptVersion(response.version);
 
     return {
         blockTime: response.blockTime === null ? null : Number(response.blockTime),
@@ -109,7 +109,7 @@ export function adaptParsedTransaction(response: RpcParsedTransaction): Transact
             },
             signatures: [...signatures],
         },
-        version: adaptVersion(response.version),
+        ...(version !== undefined && { version }),
     };
 }
 
@@ -122,26 +122,32 @@ function adaptMeta(meta: RpcMeta | null): TransactionWithMeta['meta'] {
         return null;
     }
 
+    const computeUnitsConsumed = toOptionalNumber(meta.computeUnitsConsumed);
+    const costUnits = toOptionalNumber(meta.costUnits);
     return {
-        computeUnitsConsumed: toOptionalNumber(meta.computeUnitsConsumed),
-        costUnits: toOptionalNumber(meta.costUnits),
+        ...(computeUnitsConsumed !== undefined && { computeUnitsConsumed }),
+        ...(costUnits !== undefined && { costUnits }),
         // Instruction indices and custom program error codes arrive as bigints; the error
         // formatters do arithmetic on them and would throw on a mixed-type operation.
         err: withNumbersInsteadOfBigInts(meta.err),
         fee: Number(meta.fee),
-        innerInstructions: meta.innerInstructions?.map(({ index, instructions }) => ({
-            index,
-            instructions: instructions.map(adaptInstruction),
-        })),
-        loadedAddresses: meta.loadedAddresses && {
-            readonly: meta.loadedAddresses.readonly.map(address => new PublicKey(address)),
-            writable: meta.loadedAddresses.writable.map(address => new PublicKey(address)),
-        },
+        ...(meta.innerInstructions && {
+            innerInstructions: meta.innerInstructions.map(({ index, instructions }) => ({
+                index,
+                instructions: instructions.map(adaptInstruction),
+            })),
+        }),
+        ...(meta.loadedAddresses && {
+            loadedAddresses: {
+                readonly: meta.loadedAddresses.readonly.map(address => new PublicKey(address)),
+                writable: meta.loadedAddresses.writable.map(address => new PublicKey(address)),
+            },
+        }),
         logMessages: meta.logMessages && [...meta.logMessages],
         postBalances: meta.postBalances.map(Number),
-        postTokenBalances: meta.postTokenBalances?.map(adaptTokenBalance),
+        ...(meta.postTokenBalances && { postTokenBalances: meta.postTokenBalances.map(parseTokenBalance) }),
         preBalances: meta.preBalances.map(Number),
-        preTokenBalances: meta.preTokenBalances?.map(adaptTokenBalance),
+        ...(meta.preTokenBalances && { preTokenBalances: meta.preTokenBalances.map(parseTokenBalance) }),
     };
 }
 /* eslint-enable unicorn/no-null */
@@ -158,7 +164,7 @@ function adaptAccountKey(accountKey: RpcAccountKey): ParsedMessageAccount {
 function adaptInstruction(instruction: RpcInstruction): ParsedInstruction | PartiallyDecodedInstruction {
     if ('parsed' in instruction) {
         return {
-            parsed: withNumbersInsteadOfBigInts(instruction.parsed),
+            parsed: withNumbersInsteadOfBigInts(instruction.parsed, { exceptKeys: FEE_AMOUNT_KEYS }),
             program: instruction.program,
             programId: new PublicKey(instruction.programId),
         };
@@ -171,29 +177,6 @@ function adaptInstruction(instruction: RpcInstruction): ParsedInstruction | Part
     };
 }
 
-function adaptTokenBalance(tokenBalance: RpcTokenBalance): TokenBalance {
-    return {
-        accountIndex: tokenBalance.accountIndex,
-        mint: tokenBalance.mint,
-        owner: tokenBalance.owner,
-        programId: tokenBalance.programId,
-        uiTokenAmount: {
-            amount: tokenBalance.uiTokenAmount.amount,
-            decimals: tokenBalance.uiTokenAmount.decimals,
-            // `uiAmount` is not on kit's allow-list, so a whole-number balance arrives as a
-            // bigint while a fractional one stays a number.
-            uiAmount: toNullableNumber(tokenBalance.uiTokenAmount.uiAmount),
-            uiAmountString: tokenBalance.uiTokenAmount.uiAmountString,
-        },
-    };
-}
-
 function toOptionalNumber(value: number | bigint | undefined): number | undefined {
     return value === undefined ? undefined : Number(value);
-}
-
-function toNullableNumber(value: number | bigint | null): number | null {
-    // web3.js types `uiAmount` as `number | null`, so null is the contract here.
-    // eslint-disable-next-line unicorn/no-null
-    return value === null ? null : Number(value);
 }

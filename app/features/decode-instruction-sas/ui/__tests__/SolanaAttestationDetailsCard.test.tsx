@@ -1,4 +1,5 @@
 import { gen } from '@__fixtures__/gen';
+import { makeInstruction } from '@__fixtures__/instruction';
 import { toRawInstructionNode } from '@entities/instruction-card';
 import { createInstructionParserDispatcher, isParsedInstruction } from '@entities/instruction-parser';
 import { PublicKey, TransactionInstruction } from '@solana/web3.js';
@@ -53,11 +54,11 @@ describe('SolanaAttestationDetailsCard', () => {
             new TransactionInstruction({
                 data: Buffer.from(CREATE_CREDENTIAL),
                 keys: [
-                    { isSigner: true, isWritable: true, pubkey: new PublicKey(ACCOUNTS[0]) },
-                    { isSigner: false, isWritable: true, pubkey: new PublicKey(ACCOUNTS[1]) },
-                    { isSigner: true, isWritable: false, pubkey: new PublicKey(ACCOUNTS[2]) },
-                    { isSigner: false, isWritable: false, pubkey: new PublicKey(ACCOUNTS[3]) },
-                    { isSigner: false, isWritable: false, pubkey: new PublicKey(ACCOUNTS[4]) },
+                    { isSigner: true, isWritable: true, pubkey: accountKey(0) },
+                    { isSigner: false, isWritable: true, pubkey: accountKey(1) },
+                    { isSigner: true, isWritable: false, pubkey: accountKey(2) },
+                    { isSigner: false, isWritable: false, pubkey: accountKey(3) },
+                    { isSigner: false, isWritable: false, pubkey: accountKey(4) },
                 ],
                 programId: SAS_PROGRAM_ID,
             }),
@@ -100,7 +101,7 @@ describe('SolanaAttestationDetailsCard', () => {
         const ix = sasInstruction(CLOSE_ATTESTATION, 7);
 
         renderCard(
-            new TransactionInstruction({ ...ix, programId: new PublicKey(ACCOUNTS[0]) }),
+            new TransactionInstruction({ ...ix, programId: accountKey(0) }),
             dispatcher.fromTransactionInstruction(ix),
         );
 
@@ -122,14 +123,15 @@ describe('SolanaAttestationDetailsCard', () => {
     });
 });
 
-function sasInstruction(data: number[], accountCount: number): TransactionInstruction {
-    const keys = [...ACCOUNTS, SYSTEM_PROGRAM].slice(0, accountCount).map(pubkey => ({
-        isSigner: false,
-        isWritable: false,
-        pubkey: new PublicKey(pubkey),
-    }));
+function sasInstruction(data: number[], accountCount: number) {
+    const keys = [...ACCOUNTS, SYSTEM_PROGRAM].slice(0, accountCount).map(pubkey => new PublicKey(pubkey));
+    return makeInstruction({ data, keys, programId: SAS_PROGRAM_ID });
+}
 
-    return new TransactionInstruction({ data: Buffer.from(data), keys, programId: SAS_PROGRAM_ID });
+function accountKey(index: number): PublicKey {
+    const address = ACCOUNTS[index];
+    assert.isDefined(address);
+    return new PublicKey(address);
 }
 
 function renderCard(raw: TransactionInstruction, dispatched = dispatcher.fromTransactionInstruction(raw)) {
@@ -143,7 +145,8 @@ function renderCard(raw: TransactionInstruction, dispatched = dispatcher.fromTra
 
 /** Rows short of the argument table's three columns, named by their first cell. */
 function readNarrowRows(): string[] {
-    const card = screen.getAllByRole('table')[0];
+    const [card] = screen.getAllByRole('table');
+    assert.isDefined(card);
     return within(card)
         .getAllByRole('row')
         .map(row => within(row).getAllByRole('cell'))

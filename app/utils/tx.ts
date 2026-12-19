@@ -1,14 +1,14 @@
 import { invariant } from '@shared/lib/invariant';
 import { getOwn } from '@shared/lib/object';
-import { getBase58Decoder, getBase58Encoder, isSignature, type Signature } from '@solana/kit';
+import { getBase58Decoder, getBase58Encoder } from '@solana/kit';
 import {
-    ParsedInstruction,
-    ParsedTransaction,
-    PartiallyDecodedInstruction,
-    Transaction,
+    type ParsedInstruction,
+    type ParsedTransaction,
+    type PartiallyDecodedInstruction,
+    type Transaction,
     TransactionInstruction,
 } from '@solana/web3.js';
-import { Cluster } from '@utils/cluster';
+import type { Cluster } from '@utils/cluster';
 import { SerumMarketRegistry } from '@utils/serumMarketRegistry';
 
 import { LOADER_IDS, PROGRAM_INFO_BY_ID, SPECIAL_IDS, SYSVAR_IDS } from './programs';
@@ -16,22 +16,9 @@ import { LOADER_IDS, PROGRAM_INFO_BY_ID, SPECIAL_IDS, SYSVAR_IDS } from './progr
 const BASE58_ENCODER = getBase58Encoder();
 const BASE58_DECODER = getBase58Decoder();
 
-/**
- * Non-throwing signature check.
- * Added because @solana/kit {@link isSignature} throws on a string with
- * a character outside the base58 alphabet.
- */
-export function isSignatureValid(value: string): value is Signature {
-    try {
-        return isSignature(value);
-    } catch {
-        return false;
-    }
-}
-
 export type TokenLabelInfo = {
-    name?: string;
-    symbol?: string;
+    name?: string | undefined;
+    symbol?: string | undefined;
 };
 
 export function getProgramName(address: string, cluster: Cluster): string {
@@ -47,6 +34,18 @@ export function programLabel(address: string, cluster: Cluster): string | undefi
     }
 
     return getOwn(LOADER_IDS, address);
+}
+
+export function programLabelOrIdlName({
+    address,
+    cluster,
+    idlName,
+}: {
+    address: string;
+    cluster: Cluster;
+    idlName: string | undefined;
+}): string | undefined {
+    return programLabel(address, cluster) ?? idlName;
 }
 
 function tokenLabel_(tokenInfo?: TokenLabelInfo): string | undefined {
@@ -105,15 +104,19 @@ export function intoParsedTransaction(tx: Transaction): ParsedTransaction {
                 signer: tx.signatures.some(({ publicKey }) => publicKey.equals(key)),
                 writable: message.isAccountWritable(index),
             })),
-            instructions: message.instructions.map(ix => ({
-                accounts: ix.accounts.map(index => {
-                    const key = message.accountKeys.at(index);
-                    invariant(key, `compiled instruction references missing account key ${index}`);
-                    return key;
-                }),
-                data: ix.data,
-                programId: message.accountKeys[ix.programIdIndex],
-            })),
+            instructions: message.instructions.map(ix => {
+                const programId = message.accountKeys[ix.programIdIndex];
+                invariant(programId, `compiled instruction references missing program id ${ix.programIdIndex}`);
+                return {
+                    accounts: ix.accounts.map(index => {
+                        const key = message.accountKeys.at(index);
+                        invariant(key, `compiled instruction references missing account key ${index}`);
+                        return key;
+                    }),
+                    data: ix.data,
+                    programId,
+                };
+            }),
             recentBlockhash: message.recentBlockhash,
         },
         signatures: tx.signatures.map(value => BASE58_DECODER.decode(value.signature as Uint8Array)),

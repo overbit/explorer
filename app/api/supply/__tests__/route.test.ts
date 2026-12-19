@@ -1,25 +1,23 @@
 import {
     createSolanaRpc,
     SOLANA_ERROR__JSON_RPC__INTERNAL_ERROR,
+    SOLANA_ERROR__JSON_RPC__INVALID_PARAMS,
     SOLANA_ERROR__JSON_RPC__METHOD_NOT_FOUND,
     SOLANA_ERROR__JSON_RPC__PARSE_ERROR,
-    SOLANA_ERROR__RPC__TRANSPORT_HTTP_ERROR,
     SolanaError,
 } from '@solana/kit';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { connectionFailure, httpError, reported } from '@/app/__tests__/rpc-errors';
 import { Logger } from '@/app/shared/lib/logger';
 import { ROUTE_TIMEOUT_MS, UPSTREAM_TIMEOUT_MS } from '@/app/shared/lib/timeouts';
 import { Cluster } from '@/app/utils/cluster';
 
 import { GET, maxDuration } from '../route';
 
-const mocks = vi.hoisted(() => ({ getSupply: vi.fn(), send: vi.fn() }));
+const mocks = { getSupply: vi.fn(), send: vi.fn() };
 
-vi.mock('@solana/kit', async () => {
-    const actual = await vi.importActual<typeof import('@solana/kit')>('@solana/kit');
-    return { ...actual, createSolanaRpc: vi.fn(() => ({ getSupply: mocks.getSupply })) };
-});
+vi.mocked(createSolanaRpc).mockImplementation(() => ({ getSupply: mocks.getSupply }) as never);
 
 // Stubbed, so a local `.env` cannot decide what the route resolves to — an empty one would fail these
 // tests for a reason that has nothing to do with the route.
@@ -180,13 +178,7 @@ describe('GET /api/supply', () => {
         expect(response.headers.get('Cache-Control')).toBe(ERROR_CACHE);
         // Under `sentryExtras`, because that is the only part of the context Sentry receives — a plain
         // field would report which cluster is dead to the console alone.
-        expect(Logger.error).toHaveBeenCalledWith(
-            expect.any(Error),
-            expect.objectContaining({
-                sentry: true,
-                sentryExtras: expect.objectContaining({ cluster: Cluster.Testnet.toString() }),
-            }),
-        );
+        expect(Logger.error).toHaveBeenCalledWith(expect.any(Error), reported({ cluster: Cluster.Testnet.toString() }));
         expect(mocks.getSupply).not.toHaveBeenCalled();
     });
 
@@ -244,11 +236,31 @@ describe('GET /api/supply', () => {
             expect(Logger.panic).not.toHaveBeenCalled();
         });
 
-        // Needs a configuration change, not a page. Cached briefly so one visitor's retries do not each
-        // reach the node again.
-        it('should report, and briefly cache, a call the node refuses to serve', async () => {
+        // Some clusters, edgenet among them, do not serve getSupply at all: an expected answer, not an alert.
+        it('should answer a cacheable 501 without reporting when the node does not serve getSupply', async () => {
             mocks.send.mockRejectedValueOnce(
                 new SolanaError(SOLANA_ERROR__JSON_RPC__METHOD_NOT_FOUND, { __serverMessage: 'Method not found' }),
+            );
+
+            const response = await GET(createRequest(Cluster.Mainnet));
+
+            expect(response.status).toBe(501);
+            expect(await response.json()).toEqual({ error: 'Supply not supported by this cluster' });
+            expect(response.headers.get('Cache-Control')).toBe(
+                'public, max-age=60, s-maxage=600, stale-while-revalidate=3600',
+            );
+            expect(vi.mocked(Logger.warn).mock.calls.map(([, context]) => context)).not.toContainEqual(
+                expect.objectContaining({ sentry: true }),
+            );
+            expect(Logger.error).not.toHaveBeenCalled();
+            expect(Logger.panic).not.toHaveBeenCalled();
+        });
+
+        // Needs a configuration change, not a page. Cached briefly so one visitor's retries do not each
+        // reach the node again.
+        it('should report, and briefly cache, a call the node refuses as invalid', async () => {
+            mocks.send.mockRejectedValueOnce(
+                new SolanaError(SOLANA_ERROR__JSON_RPC__INVALID_PARAMS, { __serverMessage: 'Invalid params' }),
             );
 
             const response = await GET(createRequest(Cluster.Mainnet));
@@ -257,13 +269,7 @@ describe('GET /api/supply', () => {
             expect(response.headers.get('Cache-Control')).toBe(ERROR_CACHE);
             expect(Logger.error).toHaveBeenCalledWith(
                 expect.anything(),
-                expect.objectContaining({
-                    sentry: true,
-                    sentryExtras: expect.objectContaining({
-                        cluster: Cluster.Mainnet.toString(),
-                        reason: 'rpc-refused',
-                    }),
-                }),
+                reported({ cluster: Cluster.Mainnet.toString(), reason: 'rpc-refused' }),
             );
             expect(Logger.panic).not.toHaveBeenCalled();
         });
@@ -309,13 +315,7 @@ describe('GET /api/supply', () => {
             const response = await GET(createRequest(Cluster.Mainnet));
 
             expect(await response.json()).toEqual({ error: 'Failed to fetch supply' });
-            expect(Logger.error).toHaveBeenCalledWith(
-                expect.any(Error),
-                expect.objectContaining({
-                    sentry: true,
-                    sentryExtras: expect.objectContaining({ reason: 'unclassified' }),
-                }),
-            );
+            expect(Logger.error).toHaveBeenCalledWith(expect.any(Error), reported({ reason: 'unclassified' }));
         });
 
         // A name that stops resolving and a TLS handshake nothing completes are upstream, not a caller's
@@ -357,28 +357,4 @@ describe('GET /api/supply', () => {
 
 function createRequest(cluster: Cluster) {
     return new Request(`http://localhost:3000/api/supply?cluster=${cluster}`);
-}
-
-/** A node answering over HTTP rather than in JSON-RPC: a gateway, a key check, a wrong path. */
-function httpError(statusCode: number) {
-    return new SolanaError(SOLANA_ERROR__RPC__TRANSPORT_HTTP_ERROR, {
-        headers: new Headers(),
-        message: `HTTP ${statusCode}`,
-        statusCode,
-    });
-}
-
-/** Shaped the way undici reports one: the code sits on an `Error` nested as `cause`. */
-function connectionFailure(code: string) {
-    const cause = Object.assign(new Error(`${code} on connect`), { code });
-    return Object.assign(new TypeError('fetch failed'), { cause });
-}
-
-/**
- * What has to be on a log call for the failure to reach Sentry at all: the flag, and the reason under
- * `sentryExtras`, which is the only part of a context Sentry receives. A bare `toHaveBeenCalled` passes
- * with both dropped, and the tier then fails silently for everyone.
- */
-function reported(extras: Record<string, unknown>) {
-    return expect.objectContaining({ sentry: true, sentryExtras: expect.objectContaining(extras) });
 }

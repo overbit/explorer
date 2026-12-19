@@ -1,6 +1,7 @@
+import { COMPUTE_BUDGET_PROGRAM_ADDRESS } from '@solana-program/compute-budget';
 import { describe, expect, it } from 'vitest';
 
-import { getRequestedComputeUnits } from '../compute-units.js';
+import { getRequestedComputeUnits, getV1RequestedComputeUnits } from '../compute-units.js';
 import {
     bpfInstruction,
     setComputeUnitLimit,
@@ -30,6 +31,12 @@ describe('getRequestedComputeUnits', () => {
             const transaction = v1TransactionWithConfig({ computeUnitLimit: 5_000_000 });
 
             expect(getRequestedComputeUnits(transaction, CONTEXT)).toEqual({ source: 'declared', value: 1_400_000 });
+        });
+
+        it('should report the config limit of a v2 transaction as declared', () => {
+            const transaction = { ...v1TransactionWithConfig({ computeUnitLimit: 19 }), version: 2 as const };
+
+            expect(getRequestedComputeUnits(transaction, CONTEXT)).toEqual({ source: 'declared', value: 19 });
         });
 
         it('should read the config limit and ignore SetComputeUnitLimit instructions', () => {
@@ -93,11 +100,28 @@ describe('getRequestedComputeUnits', () => {
             );
         });
 
+        it('should add the Compute Budget reserve when its instruction data is empty', () => {
+            const transaction = transactionWithInstructions(version, [
+                { data: new Uint8Array(), programAddress: COMPUTE_BUDGET_PROGRAM_ADDRESS },
+            ]);
+
+            expect(getRequestedComputeUnits(transaction, CONTEXT)).toEqual({ source: 'calculated', value: 3_000 });
+        });
+
         it('should report zero when the transaction has no instructions', () => {
             expect(getRequestedComputeUnits(transactionWithInstructions(version, []), CONTEXT)).toEqual({
                 source: 'calculated',
                 value: 0,
             });
         });
+    });
+});
+
+describe('getV1RequestedComputeUnits', () => {
+    it.each([
+        [{ computeUnitLimit: 19 }, { source: 'declared', value: 19 }],
+        [undefined, { source: 'fallback', value: 0 }],
+    ] as const)('should report the request without a schedule context for config %o', (config, expected) => {
+        expect(getV1RequestedComputeUnits(v1TransactionWithConfig(config))).toEqual(expected);
     });
 });

@@ -2,7 +2,8 @@ import { gen } from '@__fixtures__/gen';
 import { InstructionNodeCard } from '@components/instruction/InstructionNodeCard';
 import { inspectorSurface, InstructionSurfaceProvider, toInstructionNode } from '@entities/instruction-card';
 import { isParsedInstruction } from '@entities/instruction-parser';
-import { fetchTokenInfoFromApi } from '@entities/token-info';
+import { useTokenInfo } from '@entities/token-info';
+import { tokenInfo } from '@entities/token-info/__fixtures__/token-info';
 import { useMintAccountInfo, useTokenAccountInfo } from '@providers/accounts';
 import { TOKEN_2022_PROGRAM_ID, TOKEN_PROGRAM_ID } from '@providers/accounts/tokens';
 import type { ReadonlyUint8Array } from '@solana/kit';
@@ -49,22 +50,28 @@ vi.mock('@providers/accounts', async importOriginal => ({
 
 vi.mock('@entities/token-info', async importOriginal => ({
     ...(await importOriginal<typeof import('@entities/token-info')>()),
-    fetchTokenInfoFromApi: vi.fn(),
+    useTokenInfo: vi.fn(),
 }));
 
-const [SOURCE, DESTINATION, AUTHORITY, MINT, SIGNER_1, SIGNER_2] = Array.from({ length: 6 }, (_, n) =>
-    gen.publicKey(n + 1),
-);
+const SOURCE = gen.publicKey(1);
+const DESTINATION = gen.publicKey(2);
+const AUTHORITY = gen.publicKey(3);
+const MINT = gen.publicKey(4);
+const SIGNER_1 = gen.publicKey(5);
+const SIGNER_2 = gen.publicKey(6);
 const PROGRAM_ROW: CardRow = ['Program', TOKEN_PROGRAM_ID.toBase58()];
 const PROGRAM_2022_ROW: CardRow = ['Program', TOKEN_2022_PROGRAM_ID.toBase58()];
 const ACCOUNT_HEADER = ['Account Name', 'Address'];
 const ARGUMENT_HEADER = ['Argument Name', 'Type', 'Value'];
+const USDC = { ...tokenInfo(MINT.toBase58()), symbol: 'USDC' };
+const NO_TOKEN_INFO: ReturnType<typeof useTokenInfo> = { isLoading: false, kind: 'not-listed', tokenInfo: undefined };
+const USDC_TOKEN_INFO: ReturnType<typeof useTokenInfo> = { isLoading: false, kind: 'listed', tokenInfo: USDC };
 
 describe('TokenDetailsCard', () => {
     beforeEach(() => {
         vi.mocked(useTokenAccountInfo).mockReturnValue(undefined);
         vi.mocked(useMintAccountInfo).mockReturnValue(undefined);
-        vi.mocked(fetchTokenInfoFromApi).mockResolvedValue(undefined);
+        vi.mocked(useTokenInfo).mockReturnValue(NO_TOKEN_INFO);
     });
 
     afterEach(() => {
@@ -92,7 +99,7 @@ describe('TokenDetailsCard', () => {
                 ['Destination', DESTINATION.toBase58()],
                 ['Mint', MINT.toBase58()],
                 ['Source', SOURCE.toBase58()],
-                ['Amount', '1.500000'],
+                ['Amount', '1.5'],
             ]);
         });
         expect(screen.getByText('Token Program: Transfer (Checked)')).toBeInTheDocument();
@@ -119,10 +126,10 @@ describe('TokenDetailsCard', () => {
                 PROGRAM_2022_ROW,
                 ['Authority', AUTHORITY.toBase58()],
                 ['Destination', DESTINATION.toBase58()],
-                ['FeeAmount', '0.015000'],
+                ['FeeAmount', '0.015'],
                 ['Mint', MINT.toBase58()],
                 ['Source', SOURCE.toBase58()],
-                ['Amount', '1.500000'],
+                ['Amount', '1.5'],
             ]);
         });
         expect(screen.getByText('Token-2022 Program: Transfer With Fee (Checked)')).toBeInTheDocument();
@@ -135,8 +142,8 @@ describe('TokenDetailsCard', () => {
         vi.mocked(useMintAccountInfo).mockImplementation(mint =>
             mint === MINT.toBase58() ? ({ decimals: 6 } as ReturnType<typeof useMintAccountInfo>) : undefined,
         );
-        vi.mocked(fetchTokenInfoFromApi).mockImplementation(async mint =>
-            mint.equals(MINT) ? ({ symbol: 'USDC' } as Awaited<ReturnType<typeof fetchTokenInfoFromApi>>) : undefined,
+        vi.mocked(useTokenInfo).mockImplementation(({ mint }) =>
+            mint === MINT.toBase58() ? USDC_TOKEN_INFO : NO_TOKEN_INFO,
         );
 
         renderTxCard(transfer('1500000'));
@@ -145,7 +152,7 @@ describe('TokenDetailsCard', () => {
             expect(readCardRows()).toEqual([
                 PROGRAM_ROW,
                 ['Token', MINT.toBase58()],
-                ['Amount', '1.500000 USDC'],
+                ['Amount', '1.5 USDC'],
                 ['Authority', AUTHORITY.toBase58()],
                 ['Destination', DESTINATION.toBase58()],
                 ['Source', SOURCE.toBase58()],
@@ -174,6 +181,25 @@ describe('TokenDetailsCard', () => {
                 ['Destination', DESTINATION.toBase58()],
                 ['Source', SOURCE.toBase58()],
             ]);
+        });
+    });
+
+    it('should show the amount of an Unwrap Lamports', async () => {
+        renderTxCard(
+            card(
+                'unwrapLamports',
+                {
+                    amount: '1500000',
+                    authority: AUTHORITY.toBase58(),
+                    destination: DESTINATION.toBase58(),
+                    source: SOURCE.toBase58(),
+                },
+                TOKEN_2022_PROGRAM_ID,
+            ),
+        );
+
+        await waitFor(() => {
+            expect(readCardRows()).toContainEqual(['Amount (raw)', '1,500,000']);
         });
     });
 
@@ -286,6 +312,27 @@ describe('TokenDetailsCard', () => {
         });
     });
 
+    it('should keep every digit of a maximum fee above the safe integer range', async () => {
+        vi.mocked(useMintAccountInfo).mockImplementation(mint =>
+            mint === MINT.toBase58() ? ({ decimals: 6 } as ReturnType<typeof useMintAccountInfo>) : undefined,
+        );
+        vi.mocked(useTokenInfo).mockImplementation(({ mint }) =>
+            mint === MINT.toBase58() ? USDC_TOKEN_INFO : NO_TOKEN_INFO,
+        );
+
+        renderTxCard(
+            card(
+                'setTransferFee',
+                { maximumFee: 18_446_744_073_709_551_615n, mint: MINT.toBase58(), transferFeeBasisPoints: 100 },
+                TOKEN_2022_PROGRAM_ID,
+            ),
+        );
+
+        await waitFor(() => {
+            expect(readCardRows()).toContainEqual(['MaximumFee', '18,446,744,073,709.551615 USDC']);
+        });
+    });
+
     it('should show a number as text', async () => {
         renderTxCard(
             card('initializeMint2', {
@@ -355,6 +402,7 @@ describe('TokenDetailsCard with an instruction in byte form', () => {
     beforeEach(() => {
         vi.mocked(useTokenAccountInfo).mockReturnValue(undefined);
         vi.mocked(useMintAccountInfo).mockReturnValue(undefined);
+        vi.mocked(useTokenInfo).mockReturnValue(NO_TOKEN_INFO);
     });
 
     it.each([
@@ -494,7 +542,7 @@ describe('TokenDetailsCard with an instruction in byte form', () => {
                 ['DestinationWritable', DESTINATION.toBase58()],
                 ['AuthoritySigner', AUTHORITY.toBase58()],
                 ARGUMENT_HEADER,
-                ['amount', 'string', '1,500,000'],
+                ['amount', 'bignum', '1,500,000'],
                 ['decimals', 'number', '6'],
             ]);
         });
@@ -507,16 +555,14 @@ describe('TokenDetailsCard with an instruction in byte form', () => {
     ])('should show the amount argument $amount as the instruction holds it', async ({ amount, shown }) => {
         vi.mocked(useTokenAccountInfo).mockReturnValue({ mint: MINT } as ReturnType<typeof useTokenAccountInfo>);
         vi.mocked(useMintAccountInfo).mockReturnValue({ decimals: 6 } as ReturnType<typeof useMintAccountInfo>);
-        vi.mocked(fetchTokenInfoFromApi).mockResolvedValue({ symbol: 'USDC' } as Awaited<
-            ReturnType<typeof fetchTokenInfoFromApi>
-        >);
+        vi.mocked(useTokenInfo).mockReturnValue(USDC_TOKEN_INFO);
         const data = getTransferInstructionDataEncoder().encode({ amount });
         renderTxCard(byteFormCard(data, [SOURCE, DESTINATION, AUTHORITY].map(readonlyKey), TOKEN_PROGRAM_ID));
 
         await waitFor(() => {
             expect(readRowCells()).toContainEqual(['Token', MINT.toBase58()]);
         });
-        expect(readRowCells()).toContainEqual(['amount', 'string', shown]);
+        expect(readRowCells()).toContainEqual(['amount', 'bignum', shown]);
     });
 
     it.each([

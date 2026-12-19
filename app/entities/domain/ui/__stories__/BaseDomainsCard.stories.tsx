@@ -1,4 +1,4 @@
-import { nextjsParameters, withClusterAndAccounts, withTokenInfoBatch } from '@storybook-config/decorators';
+import { withClusterAndAccounts } from '@storybook-config/decorators';
 import type { Meta, StoryObj } from '@storybook-config/types';
 import { expect, within } from 'storybook/test';
 
@@ -6,9 +6,8 @@ import { BaseDomainsCard } from '../BaseDomainsCard';
 
 const meta = {
     component: BaseDomainsCard,
-    decorators: [withClusterAndAccounts, withTokenInfoBatch],
+    decorators: [withClusterAndAccounts],
     parameters: {
-        ...nextjsParameters,
         docs: {
             description: {
                 component: [

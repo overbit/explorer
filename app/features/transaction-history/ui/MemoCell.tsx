@@ -1,20 +1,26 @@
 'use client';
 
-import { Copyable } from '@components/common/Copyable';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@components/shared/ui/tooltip';
+import { toMemoDisplayText } from '@entities/transaction-data';
+
+import { CopyButton } from '@/app/shared/ui/CopyButton';
 
 const MEMO_TRUNCATE_LENGTH = 25;
 
-export function MemoCell({ memo }: { memo: string }) {
-    const cleanMemo = stripMemoLengthPrefixes(memo);
+export function MemoCell({ memo, parsed = false }: { memo: string; parsed?: boolean }) {
+    // Parsed entries have already had their RPC byte-length prefixes removed.
+    const cleanMemo = toMemoDisplayText(parsed ? memo : stripMemoLengthPrefixes(memo));
     const isTruncated = cleanMemo.length > MEMO_TRUNCATE_LENGTH;
     const displayText = isTruncated ? `${cleanMemo.slice(0, MEMO_TRUNCATE_LENGTH)}...` : cleanMemo;
 
     return (
-        <Copyable text={cleanMemo}>
+        <span className="inline-flex min-w-0 items-center gap-1">
+            <CopyButton value={cleanMemo} noun="memo" variant="ghost" size="icon" className="!h-5 !w-5 shrink-0" />
             <Tooltip>
                 <TooltipTrigger asChild>
-                    <span className={isTruncated ? 'cursor-pointer' : undefined}>{displayText}</span>
+                    <span className={isTruncated ? 'min-w-0 cursor-pointer break-all' : 'min-w-0 break-all'}>
+                        {displayText}
+                    </span>
                 </TooltipTrigger>
                 {isTruncated && (
                     <TooltipContent className="max-w-80">
@@ -22,7 +28,7 @@ export function MemoCell({ memo }: { memo: string }) {
                     </TooltipContent>
                 )}
             </Tooltip>
-        </Copyable>
+        </span>
     );
 }
 

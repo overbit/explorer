@@ -2,11 +2,11 @@ import { Address } from '@components/common/Address';
 import { SolBalance } from '@components/common/SolBalance';
 import { useRefreshAccount } from '@entities/account';
 import { AccountCard } from '@features/account';
-import { Account } from '@providers/accounts';
+import type { Account } from '@providers/accounts';
 import { PublicKey } from '@solana/web3.js';
 import React from 'react';
 
-import { decodeManifestAccount, ManifestDecodedField } from '@/app/utils/manifest';
+import { decodeManifestAccount, type ManifestDecodedField } from '@/app/utils/manifest';
 
 export function ManifestAccountSection({ account, data }: { account: Account; data: Uint8Array }) {
     const refresh = useRefreshAccount();

@@ -2,6 +2,7 @@
 // decoded into structured JSON — a ParsedInstruction whose `parsed.type` is
 // "batch" — as opposed to the raw-bytes form handled by batch-parser.ts.
 
+import { formatUiAmount } from '@entities/token-amount';
 import { isAddress } from '@solana/kit';
 import { capitalCase } from 'change-case';
 
@@ -33,8 +34,8 @@ export function decodeRpcBatchInstructions(parsed: unknown): RpcSubInstructionVi
 // `parsed` is `string | ParsedInfo`; for a batch it carries the sub-instructions
 // under info.instructions.
 export function extractSubInstructions(parsed: unknown): RpcSubInstruction[] {
-    const info = typeof parsed !== 'string' && isRecord(parsed) ? parsed.info : undefined;
-    const instructions = isRecord(info) ? info.instructions : undefined;
+    const info = typeof parsed !== 'string' && isRecord(parsed) ? parsed['info'] : undefined;
+    const instructions = isRecord(info) ? info['instructions'] : undefined;
     if (instructions === undefined) return [];
     if (!Array.isArray(instructions)) {
         Logger.error(new Error('[token-batch:rpc-parsed-batch] batch info.instructions is not an array'), {
@@ -66,8 +67,8 @@ export function stringifyValue(value: unknown): string {
     if (Array.isArray(value)) return value.map(stringifyValue).join(', ');
     // RPC nests token amounts as { amount, decimals, uiAmount, uiAmountString }.
     if (isRecord(value)) {
-        const amount = value.uiAmountString ?? value.amount;
-        if (typeof amount === 'string' || typeof amount === 'number') return String(amount);
+        if (typeof value['uiAmountString'] === 'string') return formatUiAmount(value['uiAmountString']);
+        if (typeof value['amount'] === 'string' || typeof value['amount'] === 'number') return String(value['amount']);
         return JSON.stringify(value) ?? '';
     }
     return value === null || value === undefined ? '' : String(value);

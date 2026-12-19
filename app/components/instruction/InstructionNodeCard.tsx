@@ -3,15 +3,19 @@ import { ManifestDetailsCard } from '@components/instruction/manifest/ManifestDe
 import { TokenDetailsCard } from '@components/instruction/token/TokenDetailsCard';
 import { getTokenIxValidator } from '@components/instruction/token/types';
 import {
+    instructionFetchResultOf,
     type InstructionNode,
     LoadingDetailsCard,
     NameOnlyDetailsCard,
+    parsedInstructionOf,
     type RawInstructionNode,
+    rawSourceOf,
     toInstructionNode,
     toRawInstructionNode,
     UnknownDetailsCard,
     useInstructionSurface,
 } from '@entities/instruction-card';
+import { InstructionIntentProvider } from '@entities/instruction-intent';
 import {
     type DispatchResult,
     type InstructionParser,
@@ -65,23 +69,41 @@ const PmpDetailsCard = React.lazy(() =>
 export function InstructionNodeCard({ node }: { node: InstructionNode }) {
     const { signature } = useInstructionSurface();
     return (
-        <ErrorBoundary
-            resetKeys={[node]}
-            fallback={<UnknownDetailsCard node={node} />}
-            onError={error =>
-                Logger.error(error, {
-                    sentry: 'always',
-                    sentryExtras: {
-                        childIndex: node.childIndex,
-                        index: node.index,
-                        programId: node.programId.toBase58(),
-                        signature,
-                    },
-                })
-            }
-        >
-            <ProgramCard node={node} />
-        </ErrorBoundary>
+        <InstructionIntentScope node={node}>
+            <ErrorBoundary
+                resetKeys={[node]}
+                fallback={<UnknownDetailsCard node={node} />}
+                onError={error =>
+                    Logger.error(error, {
+                        sentry: 'always',
+                        sentryExtras: {
+                            childIndex: node.childIndex,
+                            index: node.index,
+                            programId: node.programId.toBase58(),
+                            signature,
+                        },
+                    })
+                }
+            >
+                <ProgramCard node={node} />
+            </ErrorBoundary>
+        </InstructionIntentScope>
+    );
+}
+
+function InstructionIntentScope({ node, children }: { node: InstructionNode; children: React.ReactNode }) {
+    const { rawInstructions } = useInstructionSurface();
+    const rawSource = rawSourceOf(node, rawInstructions);
+    const parsedIx = parsedInstructionOf(node, rawSource);
+    const ixFetchResult = React.useMemo(
+        () => instructionFetchResultOf(parsedIx, rawSource.kind),
+        [parsedIx, rawSource.kind],
+    );
+
+    return (
+        <InstructionIntentProvider programId={node.programId.toBase58()} ixFetchResult={ixFetchResult}>
+            {children}
+        </InstructionIntentProvider>
     );
 }
 
@@ -105,7 +127,7 @@ function ProgramCard({ node }: { node: InstructionNode }) {
             <UnknownDetailsCard node={node} />
         );
 
-    // Fork-specific Manifest and wrapper instructions use their native decoder, not the generic IDL fallback.
+    // Manifest and wrapper instructions use their native decoder before the generic IDL fallback.
     if (rawNode && (isManifestProgramId(node.programId) || isManifestWrapperProgramId(node.programId))) {
         return <ManifestDetailsCard node={rawNode} fallback={fallback} />;
     }

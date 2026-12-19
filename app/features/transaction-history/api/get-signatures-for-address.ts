@@ -1,5 +1,6 @@
 import { getRpc, type SolanaRpc } from '@entities/cluster';
-import type { Address, Signature } from '@solana/kit';
+import { toRpcTransactionKey } from '@entities/transaction-data';
+import type { Address } from '@solana/kit';
 import { withBackoff } from '@utils/with-backoff';
 
 import { withNumbersInsteadOfBigInts } from '@/app/shared/lib/bigint-to-number';
@@ -21,7 +22,7 @@ type RpcSignatureInfo = Readonly<{
     blockTime: bigint | null;
     confirmationStatus: 'confirmed' | 'finalized' | 'processed' | null;
     err: unknown;
-    memo: string | null;
+    memo?: string | null;
     signature: string;
     slot: bigint;
     transactionIndex?: number;
@@ -31,24 +32,23 @@ type RpcSignatureInfo = Readonly<{
 // so does every index inside an `err` payload — which downstream consumers JSON.stringify and do
 // arithmetic on. The recursive sweep brings every field back to the numeric HistoryRow shape at the
 // boundary, so a field kit upcasts later cannot leak a bigint past it. `confirmationStatus` is the
-// one shape difference left: the row contract wants undefined where the wire says null.
-function toHistoryRow(item: RpcSignatureInfo): HistoryRow {
+// one shape difference left: the row omits it where the wire says null.
+function toHistoryRow({ confirmationStatus, ...item }: RpcSignatureInfo): HistoryRow {
     return {
         ...(withNumbersInsteadOfBigInts(item) as unknown as HistoryRow),
-        confirmationStatus: item.confirmationStatus ?? undefined,
+        ...(confirmationStatus && { confirmationStatus }),
     };
 }
 
 export async function fetchSignatures(
     rpc: SolanaRpc,
     address: Address,
-    options: { before?: string; limit: number },
+    options: { before?: string | undefined; limit: number },
 ): Promise<HistoryRow[]> {
     const isFirstPage = options.before === undefined;
     const config = {
-        // The cursor is a signature handed back by a previous page, so it is asserted-by-origin
-        // rather than re-validated here.
-        before: options.before as Signature | undefined,
+        // The cursor is a previous page's row; a newer RPC lists a v2 row by hex ID, which an older build rejects.
+        ...(options.before !== undefined && { before: toRpcTransactionKey(options.before) }),
         limit: options.limit,
     };
     for (let attempt = 0; ; attempt++) {
@@ -75,7 +75,7 @@ export async function fetchViaSignatures({
     url: string;
     address: Address;
     limit: number;
-    before?: string;
+    before?: string | undefined;
 }): Promise<AccountHistory> {
     const fetched = await fetchSignatures(getRpc(url), address, { before, limit });
     // No paginationToken on this path: getSignaturesForAddress pages by trailing signature.

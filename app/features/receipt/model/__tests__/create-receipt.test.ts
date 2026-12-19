@@ -1,35 +1,8 @@
-import { gen } from '@__fixtures__/gen';
+import { DEFAULT_SIGNATURE as mockSignature, gen } from '@__fixtures__/gen';
 import { truncateAddress } from '@entities/address';
-import { type TokenInfo, TokenInfoHttpError, TokenInfoInvalidResponseError } from '@entities/token-info';
+import type { TokenInfoLookup } from '@entities/token-info';
 import { tokenInfo } from '@entities/token-info/__fixtures__/token-info';
-import { getTokenInfo } from '@entities/token-info/server';
-import { Keypair, PublicKey, SystemProgram } from '@solana/web3.js';
-import { ASSOCIATED_TOKEN_PROGRAM_ADDRESS, TOKEN_PROGRAM_ADDRESS } from '@solana-program/token';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-
-import { Logger } from '@/app/shared/lib/logger';
-import { Cluster } from '@/app/utils/cluster';
-
-import { getTx } from '../../api/get-tx';
-import { MULTISIG_AUTHORITY, RECEIVER, RECEIVER_2, SENDER } from '../../mocks/addresses';
-import { mockCustomFeePayerTransaction } from '../../mocks/custom-fee-payer';
-import { mockJitoOnlyTransferTransaction } from '../../mocks/jito-only-transfer';
-import { mockMixedMintTransfersTransaction } from '../../mocks/mixed-mint-transfers';
-import { mockMultipleTransfersTransaction } from '../../mocks/multiple-transfers';
-import { mockNoTransferTransaction } from '../../mocks/no-transfers';
-import { mockSingleTransferTransaction } from '../../mocks/single-transfer';
-import { mockToken2022TransferTransaction } from '../../mocks/token-2022-transfer';
-import { mockToken2022Transfer2Transaction } from '../../mocks/token-2022-transfer2';
-import { mockUsdcTransferTransaction } from '../../mocks/usdc-checked-transfer';
-import { mockUsdcFpPrecisionTransfersTransaction } from '../../mocks/usdc-fp-precision-transfers';
-import { mockUsdcJitoTransferTransaction } from '../../mocks/usdc-jito-transfer';
-import {
-    mockUsdcMultipleTransfersAddresses,
-    mockUsdcMultipleTransfersTransaction,
-} from '../../mocks/usdc-multiple-transfers';
-import { mockUsdcMultisigTransferTransaction } from '../../mocks/usdc-multisig-transfer';
-import { mockUsdcRegularTransferTransaction } from '../../mocks/usdc-regular-transfer';
-import { mockZeroTransferTransaction } from '../../mocks/zero-transfer';
+import { lookupTokenInfo } from '@entities/token-info/server';
 import {
     buildInnerGroup,
     buildParsedTransaction,
@@ -37,14 +10,43 @@ import {
     buildSolTransferIx,
     buildSolTransferWithSeedIx,
     buildTokenTransferCheckedIx,
-} from '../__fixtures__/builders';
+} from '@entities/transaction-data/__fixtures__/parsed-transactions';
+import {
+    mockCustomFeePayerTransaction,
+    mockJitoOnlyTransferTransaction,
+    mockMixedMintTransfersTransaction,
+    mockMultipleTransfersTransaction,
+    mockNoTransferTransaction,
+    mockSingleTransferTransaction,
+    mockToken2022Transfer2Transaction,
+    mockToken2022TransferTransaction,
+    mockUsdcFpPrecisionTransfersTransaction,
+    mockUsdcJitoTransferTransaction,
+    mockUsdcMultipleTransfersAddresses,
+    mockUsdcMultipleTransfersTransaction,
+    mockUsdcMultisigTransferTransaction,
+    mockUsdcRegularTransferTransaction,
+    mockUsdcTransferTransaction,
+    mockZeroTransferTransaction,
+    MULTISIG_AUTHORITY,
+    RECEIVER,
+    RECEIVER_2,
+    SENDER,
+} from '@features/receipt/__fixtures__/transactions';
+import { PublicKey, SystemProgram } from '@solana/web3.js';
+import { ASSOCIATED_TOKEN_PROGRAM_ADDRESS, TOKEN_PROGRAM_ADDRESS } from '@solana-program/token';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { Cluster } from '@/app/utils/cluster';
+
+import { getTx } from '../../api/get-tx';
 import { createReceipt } from '../create-receipt';
-import { type ReceiptResult } from '../receipt-data';
+import type { ReceiptResult } from '../receipt-data';
 
 vi.mock('../../api/get-tx');
 vi.mock('@entities/token-info/server', async () => ({
     ...(await vi.importActual<typeof import('@entities/token-info/server')>('@entities/token-info/server')),
-    getTokenInfo: vi.fn(),
+    lookupTokenInfo: vi.fn(async () => ({ kind: 'not-listed' })),
 }));
 
 function unwrap(result: ReceiptResult) {
@@ -54,8 +56,6 @@ function unwrap(result: ReceiptResult) {
 }
 
 describe('createReceipt', () => {
-    const mockSignature = '5yKzCuw1e9d58HcnzSL31cczfXUux2H4Ga5TAR2RcQLE5W8BiTAC9x9MvhLtc4h99sC9XxLEAjhrXyfKezdMkZFV';
-
     beforeEach(() => {
         vi.spyOn(console, 'error').mockImplementation(() => {});
     });
@@ -81,10 +81,10 @@ describe('createReceipt', () => {
                 },
                 network: 'Mainnet',
                 receiver: {
-                    truncated: truncateAddress(RECEIVER.publicKey.toBase58(), 5),
+                    truncated: truncateAddress(RECEIVER.toBase58(), 5),
                 },
                 sender: {
-                    truncated: truncateAddress(SENDER.publicKey.toBase58(), 5),
+                    truncated: truncateAddress(SENDER.toBase58(), 5),
                 },
                 total: {
                     formatted: '0.3',
@@ -111,18 +111,18 @@ describe('createReceipt', () => {
                 transfers: [
                     {
                         amount: { formatted: '0.08', raw: 80000000, unit: 'SOL' },
-                        receiver: { address: RECEIVER.publicKey.toBase58() },
-                        sender: { address: SENDER.publicKey.toBase58() },
+                        receiver: { address: RECEIVER.toBase58() },
+                        sender: { address: SENDER.toBase58() },
                     },
                     {
                         amount: { formatted: '0.05', raw: 50000000, unit: 'SOL' },
-                        receiver: { address: RECEIVER_2.publicKey.toBase58() },
-                        sender: { address: SENDER.publicKey.toBase58() },
+                        receiver: { address: RECEIVER_2.toBase58() },
+                        sender: { address: SENDER.toBase58() },
                     },
                     {
                         amount: { formatted: '0.01', raw: 10000000, unit: 'SOL' },
-                        receiver: { address: RECEIVER.publicKey.toBase58() },
-                        sender: { address: SENDER.publicKey.toBase58() },
+                        receiver: { address: RECEIVER.toBase58() },
+                        sender: { address: SENDER.toBase58() },
                     },
                 ],
             });
@@ -197,13 +197,13 @@ describe('createReceipt', () => {
         });
 
         it('should create a SOL receipt from a transferWithSeed instruction with the derived source as sender', async () => {
-            const base = PublicKey.unique();
-            const derived = PublicKey.unique();
+            const base = gen.publicKey(20);
+            const derived = gen.publicKey(21);
             const tx = buildParsedTransaction({
-                accountKeys: [base, derived, RECEIVER.publicKey, SystemProgram.programId],
+                accountKeys: [base, derived, RECEIVER, SystemProgram.programId],
                 instructions: [
                     buildSolTransferWithSeedIx({
-                        destination: RECEIVER.publicKey,
+                        destination: RECEIVER,
                         lamports: 50000000,
                         source: derived,
                         sourceBase: base,
@@ -218,32 +218,25 @@ describe('createReceipt', () => {
 
             expect(receipt).toMatchObject({
                 kind: 'sol',
-                receiver: { address: RECEIVER.publicKey.toBase58() },
+                receiver: { address: RECEIVER.toBase58() },
                 sender: { address: derived.toBase58() },
                 total: { formatted: '0.05', raw: 50000000, unit: 'SOL' },
             });
         });
 
         it('should aggregate transfer and transferWithSeed instructions into transfers[]', async () => {
-            const base = PublicKey.unique();
-            const derived = PublicKey.unique();
+            const base = gen.publicKey(20);
+            const derived = gen.publicKey(21);
             const tx = buildParsedTransaction({
-                accountKeys: [
-                    SENDER.publicKey,
-                    base,
-                    derived,
-                    RECEIVER.publicKey,
-                    RECEIVER_2.publicKey,
-                    SystemProgram.programId,
-                ],
+                accountKeys: [SENDER, base, derived, RECEIVER, RECEIVER_2, SystemProgram.programId],
                 instructions: [
                     buildSolTransferIx({
-                        destination: RECEIVER.publicKey,
+                        destination: RECEIVER,
                         lamports: 80000000,
-                        source: SENDER.publicKey,
+                        source: SENDER,
                     }),
                     buildSolTransferWithSeedIx({
-                        destination: RECEIVER_2.publicKey,
+                        destination: RECEIVER_2,
                         lamports: 50000000,
                         source: derived,
                         sourceBase: base,
@@ -261,12 +254,12 @@ describe('createReceipt', () => {
             expect(receipt.transfers).toHaveLength(2);
             expect(receipt.transfers?.[0]).toMatchObject({
                 amount: { raw: 80000000, unit: 'SOL' },
-                receiver: { address: RECEIVER.publicKey.toBase58() },
-                sender: { address: SENDER.publicKey.toBase58() },
+                receiver: { address: RECEIVER.toBase58() },
+                sender: { address: SENDER.toBase58() },
             });
             expect(receipt.transfers?.[1]).toMatchObject({
                 amount: { raw: 50000000, unit: 'SOL' },
-                receiver: { address: RECEIVER_2.publicKey.toBase58() },
+                receiver: { address: RECEIVER_2.toBase58() },
                 sender: { address: derived.toBase58() },
             });
         });
@@ -280,7 +273,7 @@ describe('createReceipt', () => {
                 cluster: Cluster.Mainnet,
                 transaction: mockUsdcTransferTransaction,
             });
-            vi.mocked(getTokenInfo).mockResolvedValueOnce(mockTokenInfo);
+            listMint('4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU', mockTokenInfo);
 
             const receipt = unwrap(await createReceipt(mockSignature));
 
@@ -302,12 +295,41 @@ describe('createReceipt', () => {
                     unit: 'USDC',
                 },
             });
-            expect(getTokenInfo).toHaveBeenCalledWith(
-                '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU',
-                Cluster.Mainnet,
-                undefined,
-                { onError: expect.any(Function), signal: expect.any(AbortSignal) },
-            );
+        });
+
+        it('should print a token total below 1e-6 as a decimal', async () => {
+            const authority = gen.publicKey(20);
+            const source = gen.publicKey(21);
+            const destination = gen.publicKey(22);
+            const mint = gen.publicKey(23);
+            const owner = gen.publicKey(24);
+            const tx = buildParsedTransaction({
+                accountKeys: [authority, source, destination, mint],
+                instructions: [
+                    buildTokenTransferCheckedIx({
+                        amount: '5',
+                        authority,
+                        decimals: 8,
+                        destinationTokenAccount: destination,
+                        mint,
+                        sourceTokenAccount: source,
+                    }),
+                ],
+                postTokenBalances: [
+                    {
+                        accountIndex: 2,
+                        mint: mint.toBase58(),
+                        owner: owner.toBase58(),
+                        tokenAmount: { amount: 5n, decimals: 8 },
+                    },
+                ],
+            });
+            vi.mocked(getTx).mockResolvedValueOnce({ cluster: Cluster.Mainnet, transaction: tx });
+            vi.mocked(lookupTokenInfo).mockResolvedValueOnce(listedToken('USDC'));
+
+            const receipt = unwrap(await createReceipt(mockSignature));
+
+            expect(receipt.total).toMatchObject({ formatted: '0.00000005', unit: 'USDC' });
         });
 
         it('should create a formatted token transfer receipt for regular transfer', async () => {
@@ -317,7 +339,7 @@ describe('createReceipt', () => {
                 cluster: Cluster.Mainnet,
                 transaction: mockUsdcRegularTransferTransaction,
             });
-            vi.mocked(getTokenInfo).mockResolvedValueOnce(mockTokenInfo);
+            vi.mocked(lookupTokenInfo).mockResolvedValueOnce(mockTokenInfo);
 
             const receipt = unwrap(await createReceipt(mockSignature));
 
@@ -340,12 +362,12 @@ describe('createReceipt', () => {
             });
         });
 
-        it('should show TOKEN when getTokenInfo returns undefined', async () => {
+        it('should show TOKEN when the mint is not listed', async () => {
             vi.mocked(getTx).mockResolvedValueOnce({
                 cluster: Cluster.Mainnet,
                 transaction: mockUsdcTransferTransaction,
             });
-            vi.mocked(getTokenInfo).mockResolvedValueOnce(undefined);
+            vi.mocked(lookupTokenInfo).mockResolvedValueOnce({ kind: 'not-listed' });
 
             const receipt = unwrap(await createReceipt(mockSignature));
 
@@ -363,7 +385,7 @@ describe('createReceipt', () => {
                 cluster: Cluster.Mainnet,
                 transaction: mockToken2022Transfer2Transaction,
             });
-            vi.mocked(getTokenInfo).mockResolvedValueOnce(mockTokenInfo);
+            listMint('7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU', mockTokenInfo);
 
             const receipt = unwrap(await createReceipt(mockSignature));
 
@@ -385,12 +407,6 @@ describe('createReceipt', () => {
                     unit: 'T22',
                 },
             });
-            expect(getTokenInfo).toHaveBeenCalledWith(
-                '7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU',
-                Cluster.Mainnet,
-                undefined,
-                { onError: expect.any(Function), signal: expect.any(AbortSignal) },
-            );
         });
 
         it('should create a formatted token transfer receipt for Token-2022 transferChecked', async () => {
@@ -400,7 +416,7 @@ describe('createReceipt', () => {
                 cluster: Cluster.Mainnet,
                 transaction: mockToken2022TransferTransaction,
             });
-            vi.mocked(getTokenInfo).mockResolvedValueOnce(mockTokenInfo);
+            listMint('AN8h2reVWuPAWXhfJQounhTMqb5bvwVKumX6pMmSK25U', mockTokenInfo);
 
             const receipt = unwrap(await createReceipt(mockSignature));
 
@@ -422,12 +438,6 @@ describe('createReceipt', () => {
                     unit: 'T2022',
                 },
             });
-            expect(getTokenInfo).toHaveBeenCalledWith(
-                'AN8h2reVWuPAWXhfJQounhTMqb5bvwVKumX6pMmSK25U',
-                Cluster.Mainnet,
-                undefined,
-                { onError: expect.any(Function), signal: expect.any(AbortSignal) },
-            );
         });
 
         it('should create a receipt for multisig token transfer using multisigAuthority as sender', async () => {
@@ -435,12 +445,12 @@ describe('createReceipt', () => {
                 cluster: Cluster.Mainnet,
                 transaction: mockUsdcMultisigTransferTransaction,
             });
-            vi.mocked(getTokenInfo).mockResolvedValueOnce(listedToken('USDC'));
+            vi.mocked(lookupTokenInfo).mockResolvedValueOnce(listedToken('USDC'));
 
             const receipt = unwrap(await createReceipt(mockSignature));
 
-            expect(receipt.sender.address).toBe(MULTISIG_AUTHORITY.publicKey.toBase58());
-            expect(receipt.receiver.address).toBe(RECEIVER.publicKey.toBase58());
+            expect(receipt.sender.address).toBe(MULTISIG_AUTHORITY.toBase58());
+            expect(receipt.receiver.address).toBe(RECEIVER.toBase58());
         });
 
         it('should create a multi-transfer token receipt summing totals and exposing per-instruction transfers', async () => {
@@ -448,11 +458,10 @@ describe('createReceipt', () => {
                 cluster: Cluster.Mainnet,
                 transaction: mockUsdcMultipleTransfersTransaction,
             });
-            vi.mocked(getTokenInfo).mockResolvedValueOnce(listedToken('USDC'));
+            const { authority, mint, receiver1, receiver2 } = mockUsdcMultipleTransfersAddresses;
+            listMint(mint, listedToken('USDC'));
 
             const receipt = unwrap(await createReceipt(mockSignature));
-
-            const { authority, mint, receiver1, receiver2 } = mockUsdcMultipleTransfersAddresses;
 
             expect(receipt.total).toMatchObject({
                 formatted: '1.000841',
@@ -472,43 +481,6 @@ describe('createReceipt', () => {
                 receiver: { address: receiver2 },
                 sender: { address: authority },
             });
-            expect(getTokenInfo).toHaveBeenCalledWith(mint, Cluster.Mainnet, undefined, {
-                onError: expect.any(Function),
-                signal: expect.any(AbortSignal),
-            });
-        });
-
-        it('should log a transient token info failure as a warning with the mint and the cluster', async () => {
-            const lookupError = new TokenInfoHttpError({ status: 503, statusText: 'Service Unavailable' });
-            mockTokenInfoFailure(lookupError);
-            const logWarn = vi.spyOn(Logger, 'warn');
-            const logError = vi.spyOn(Logger, 'error');
-
-            await createReceipt(mockSignature);
-
-            const [mint] = vi.mocked(getTokenInfo).mock.calls[0];
-            expect(logWarn).toHaveBeenCalledWith('[receipt] Token info lookup failed', {
-                cluster: Cluster.Devnet,
-                error: lookupError,
-                mint,
-            });
-            expect(logError).not.toHaveBeenCalled();
-        });
-
-        it('should log any other token info failure as an error with the mint and the cluster', async () => {
-            const lookupError = new TokenInfoInvalidResponseError();
-            mockTokenInfoFailure(lookupError);
-            const logWarn = vi.spyOn(Logger, 'warn');
-            const logError = vi.spyOn(Logger, 'error');
-
-            await createReceipt(mockSignature);
-
-            const [mint] = vi.mocked(getTokenInfo).mock.calls[0];
-            expect(logError).toHaveBeenCalledWith(
-                expect.objectContaining({ cause: lookupError, message: '[receipt] Token info lookup failed' }),
-                { sentry: true, sentryExtras: { cluster: Cluster.Devnet, mint } },
-            );
-            expect(logWarn).not.toHaveBeenCalled();
         });
     });
 
@@ -528,31 +500,25 @@ describe('createReceipt', () => {
 
     describe('inner-instruction transfers', () => {
         it('should build a multi-transfer SOL receipt from inner SystemProgram transfers', async () => {
-            const wrapperProgram = Keypair.generate().publicKey;
+            const wrapperProgram = gen.publicKey(20);
             const tx = buildParsedTransaction({
-                accountKeys: [
-                    SENDER.publicKey,
-                    RECEIVER.publicKey,
-                    RECEIVER_2.publicKey,
-                    SystemProgram.programId,
-                    wrapperProgram,
-                ],
+                accountKeys: [SENDER, RECEIVER, RECEIVER_2, SystemProgram.programId, wrapperProgram],
                 innerInstructions: [
                     buildInnerGroup(0, [
                         buildSolTransferIx({
-                            destination: RECEIVER.publicKey,
+                            destination: RECEIVER,
                             lamports: 80000000,
-                            source: SENDER.publicKey,
+                            source: SENDER,
                         }),
                         buildSolTransferIx({
-                            destination: RECEIVER_2.publicKey,
+                            destination: RECEIVER_2,
                             lamports: 50000000,
-                            source: SENDER.publicKey,
+                            source: SENDER,
                         }),
                         buildSolTransferIx({
-                            destination: RECEIVER.publicKey,
+                            destination: RECEIVER,
                             lamports: 10000000,
-                            source: SENDER.publicKey,
+                            source: SENDER,
                         }),
                     ]),
                 ],
@@ -567,21 +533,21 @@ describe('createReceipt', () => {
             expect(receipt.transfers).toHaveLength(3);
             expect(receipt.transfers?.[0]).toMatchObject({
                 amount: { formatted: '0.08', raw: 80000000, unit: 'SOL' },
-                receiver: { address: RECEIVER.publicKey.toBase58() },
-                sender: { address: SENDER.publicKey.toBase58() },
+                receiver: { address: RECEIVER.toBase58() },
+                sender: { address: SENDER.toBase58() },
             });
         });
 
         it('should build a multi-transfer token receipt from inner transferChecked CPIs', async () => {
-            const wrapperProgram = Keypair.generate().publicKey;
-            const feePayer = Keypair.generate().publicKey;
-            const authority = Keypair.generate().publicKey;
-            const sourceTokenAccount = Keypair.generate().publicKey;
-            const destinationTokenAccount1 = Keypair.generate().publicKey;
-            const destinationTokenAccount2 = Keypair.generate().publicKey;
-            const receiverOwner1 = Keypair.generate().publicKey;
-            const receiverOwner2 = Keypair.generate().publicKey;
-            const mint = Keypair.generate().publicKey;
+            const wrapperProgram = gen.publicKey(20);
+            const feePayer = gen.publicKey(21);
+            const authority = gen.publicKey(22);
+            const sourceTokenAccount = gen.publicKey(23);
+            const destinationTokenAccount1 = gen.publicKey(24);
+            const destinationTokenAccount2 = gen.publicKey(25);
+            const receiverOwner1 = gen.publicKey(26);
+            const receiverOwner2 = gen.publicKey(27);
+            const mint = gen.publicKey(28);
             const tokenProgram = new PublicKey(TOKEN_PROGRAM_ADDRESS);
 
             const accountKeys = [
@@ -624,20 +590,18 @@ describe('createReceipt', () => {
                         accountIndex: indexOf(destinationTokenAccount1),
                         mint: mint.toBase58(),
                         owner: receiverOwner1.toBase58(),
-                        programId: tokenProgram.toBase58(),
-                        uiTokenAmount: { amount: '1000000', decimals: 6, uiAmount: 1, uiAmountString: '1' },
+                        tokenAmount: { amount: 1000000n, decimals: 6 },
                     },
                     {
                         accountIndex: indexOf(destinationTokenAccount2),
                         mint: mint.toBase58(),
                         owner: receiverOwner2.toBase58(),
-                        programId: tokenProgram.toBase58(),
-                        uiTokenAmount: { amount: '841', decimals: 6, uiAmount: 0.000841, uiAmountString: '0.000841' },
+                        tokenAmount: { amount: 841n, decimals: 6 },
                     },
                 ],
             });
             vi.mocked(getTx).mockResolvedValueOnce({ cluster: Cluster.Mainnet, transaction: tx });
-            vi.mocked(getTokenInfo).mockResolvedValueOnce(listedToken('USDC'));
+            vi.mocked(lookupTokenInfo).mockResolvedValueOnce(listedToken('USDC'));
 
             const receipt = unwrap(await createReceipt(mockSignature));
 
@@ -657,11 +621,11 @@ describe('createReceipt', () => {
             // SOL-only counterpart to the USDC + ATA case below: top-level System.transfer to the
             // recipient + top-level ATA createIdempotent whose inner System.transfer tops up rent.
             // Only the intentional payment should surface; the rent CPI must be filtered.
-            const feePayer = Keypair.generate().publicKey;
-            const recipient = Keypair.generate().publicKey;
-            const ataAddress = Keypair.generate().publicKey;
-            const owner = Keypair.generate().publicKey;
-            const mint = Keypair.generate().publicKey;
+            const feePayer = gen.publicKey(20);
+            const recipient = gen.publicKey(21);
+            const ataAddress = gen.publicKey(22);
+            const owner = gen.publicKey(23);
+            const mint = gen.publicKey(24);
             const ataProgram = new PublicKey(ASSOCIATED_TOKEN_PROGRAM_ADDRESS);
 
             const tx = buildParsedTransaction({
@@ -699,12 +663,12 @@ describe('createReceipt', () => {
             // Realistic combo: send USDC to a fresh ATA. The ATA program's createIdempotent
             // emits an inner SystemProgram transfer (rent funding) which must NOT be surfaced
             // — the user-intended payment is the top-level transferChecked.
-            const feePayer = Keypair.generate().publicKey;
-            const authority = Keypair.generate().publicKey;
-            const sourceTokenAccount = Keypair.generate().publicKey;
-            const destinationTokenAccount = Keypair.generate().publicKey;
-            const receiverOwner = Keypair.generate().publicKey;
-            const mint = Keypair.generate().publicKey;
+            const feePayer = gen.publicKey(20);
+            const authority = gen.publicKey(21);
+            const sourceTokenAccount = gen.publicKey(22);
+            const destinationTokenAccount = gen.publicKey(23);
+            const receiverOwner = gen.publicKey(24);
+            const mint = gen.publicKey(25);
             const tokenProgram = new PublicKey(TOKEN_PROGRAM_ADDRESS);
             const ataProgram = new PublicKey(ASSOCIATED_TOKEN_PROGRAM_ADDRESS);
 
@@ -750,13 +714,12 @@ describe('createReceipt', () => {
                         accountIndex: accountKeys.findIndex(k => k.equals(destinationTokenAccount)),
                         mint: mint.toBase58(),
                         owner: receiverOwner.toBase58(),
-                        programId: tokenProgram.toBase58(),
-                        uiTokenAmount: { amount: '1000000', decimals: 6, uiAmount: 1, uiAmountString: '1' },
+                        tokenAmount: { amount: 1000000n, decimals: 6 },
                     },
                 ],
             });
             vi.mocked(getTx).mockResolvedValueOnce({ cluster: Cluster.Mainnet, transaction: tx });
-            vi.mocked(getTokenInfo).mockResolvedValueOnce(listedToken('USDC'));
+            vi.mocked(lookupTokenInfo).mockResolvedValueOnce(listedToken('USDC'));
 
             const receipt = unwrap(await createReceipt(mockSignature));
 
@@ -787,7 +750,7 @@ describe('createReceipt', () => {
                 cluster: Cluster.Mainnet,
                 transaction: mockUsdcFpPrecisionTransfersTransaction,
             });
-            vi.mocked(getTokenInfo).mockResolvedValueOnce(listedToken('USDC'));
+            vi.mocked(lookupTokenInfo).mockResolvedValueOnce(listedToken('USDC'));
 
             const receipt = unwrap(await createReceipt(mockSignature));
 
@@ -795,20 +758,52 @@ describe('createReceipt', () => {
             expect(receipt.total.raw).toBe(0.3);
             expect(receipt.total.formatted).toBe('0.3');
         });
+
+        it('should keep every digit of a token amount above 2^53 base units', async () => {
+            const authority = gen.publicKey(20);
+            const sourceTokenAccount = gen.publicKey(21);
+            const destinationTokenAccount = gen.publicKey(22);
+            const receiver = gen.publicKey(23);
+            const mint = gen.publicKey(24);
+            const transferChecked = (amount: string) =>
+                buildTokenTransferCheckedIx({
+                    amount,
+                    authority,
+                    decimals: 6,
+                    destinationTokenAccount,
+                    mint,
+                    sourceTokenAccount,
+                });
+            const tx = buildParsedTransaction({
+                accountKeys: [authority, sourceTokenAccount, destinationTokenAccount],
+                instructions: [transferChecked((2n ** 60n).toString()), transferChecked('1')],
+                postTokenBalances: [
+                    {
+                        accountIndex: 2,
+                        mint: mint.toBase58(),
+                        owner: receiver.toBase58(),
+                        tokenAmount: { amount: 0n, decimals: 6 },
+                    },
+                ],
+            });
+            vi.mocked(getTx).mockResolvedValueOnce({ cluster: Cluster.Mainnet, transaction: tx });
+            vi.mocked(lookupTokenInfo).mockResolvedValueOnce(listedToken('USDC'));
+
+            const receipt = unwrap(await createReceipt(mockSignature));
+
+            expect(receipt.total.formatted).toBe('1,152,921,504,606.846977');
+            expect(receipt.total.baseUnits).toBe('1152921504606846977');
+            expect(receipt.transfers?.[0]?.amount.formatted).toBe('1,152,921,504,606.846976');
+        });
     });
 });
 
-function listedToken(symbol: string, logoURI: string | null = null): TokenInfo {
-    return { ...tokenInfo(gen.address()), logoURI, symbol };
+function listedToken(symbol: string, logoURI?: string): TokenInfoLookup {
+    return { kind: 'listed', token: { ...tokenInfo(gen.address()), logoURI, symbol } };
 }
 
-function mockTokenInfoFailure(lookupError: Error): void {
-    vi.mocked(getTx).mockResolvedValueOnce({
-        cluster: Cluster.Devnet,
-        transaction: mockUsdcTransferTransaction,
-    });
-    vi.mocked(getTokenInfo).mockImplementationOnce(async (_mint, _cluster, _genesisHash, config) => {
-        config?.onError?.(lookupError);
-        return undefined;
-    });
+function listMint(mint: string, lookup: TokenInfoLookup): void {
+    vi.mocked(lookupTokenInfo).mockImplementationOnce(async request =>
+        request.mint === mint ? lookup : { kind: 'not-listed' },
+    );
 }

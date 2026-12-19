@@ -4,11 +4,11 @@ import type { NamedInstruction } from '@entities/transaction-data';
 import { useMemo } from 'react';
 
 type BaseSimulatorCUProfilingCardProps = {
-    /** One row per instruction, in `compiledInstructions` order — see useSimulationInstructionNames. */
+    /** One row per instruction, in transaction order. See useSimulationInstructionNames. */
     instructions: NamedInstruction[];
     logs: ParsedProgramLogs;
     outcome: TransactionOutcome;
-    unitsConsumed?: number;
+    unitsConsumed?: number | undefined;
     /**
      * Render only the chart + legend body, without the built-in card chrome/header, so a caller can supply
      * its own section header (e.g. the inspector's header-outside layout). Defaults to false.

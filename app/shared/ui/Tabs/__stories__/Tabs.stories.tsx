@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from '@storybook-config/types';
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { expect, within } from 'storybook/test';
 
 import { TabsContent, TabsList, TabsTrigger } from '../Tabs';
@@ -46,13 +46,13 @@ function ControlledTabs({ disabledId, size }: { disabledId?: string; size?: 'sm'
     );
 }
 
-export const Default: Story = {
+export const Default = {
     play: async ({ canvasElement }) => {
         const [first] = within(canvasElement).getAllByRole('tab');
         await expect(first).toHaveAttribute('aria-selected', 'true');
     },
     render: () => <ControlledTabs />,
-};
+} satisfies Story;
 
 export const SmallSize: Story = {
     render: () => <ControlledTabs size="sm" />,

@@ -3,7 +3,7 @@
 // @solana-program/* parsers expect kit-shaped instructions.
 
 import { type AccountMeta, AccountRole, type Address, address } from '@solana/kit';
-import { PublicKey, type TransactionInstruction } from '@solana/web3.js';
+import { PublicKey, TransactionInstruction } from '@solana/web3.js';
 
 import type { KitInstruction } from '../kit-instruction.js';
 

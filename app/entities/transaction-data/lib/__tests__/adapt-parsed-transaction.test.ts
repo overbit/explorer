@@ -1,6 +1,6 @@
 import { gen } from '@__fixtures__/gen';
 import { SystemProgram } from '@solana/web3.js';
-import { describe, expect, it } from 'vitest';
+import { assert, describe, expect, it } from 'vitest';
 
 import { adaptParsedTransaction, type RpcParsedTransaction } from '../adapt-parsed-transaction';
 
@@ -20,7 +20,7 @@ function createMeta(overrides: Partial<RpcMeta> = {}): RpcMeta {
         fee: 5000n,
         innerInstructions: [
             {
-                index: 0,
+                index: 1,
                 instructions: [{ accounts: [FEE_PAYER], data: '3Bxs4', programId: SYSTEM_PROGRAM }],
             },
         ],
@@ -95,46 +95,47 @@ describe('adaptParsedTransaction', () => {
         const result = adaptParsedTransaction(createResponse());
         const [feePayer, recipient] = result.transaction.message.accountKeys;
 
-        expect(feePayer.pubkey.toBase58()).toBe(FEE_PAYER);
-        expect(feePayer.source).toBe('transaction');
-        expect(recipient.source).toBe('lookupTable');
-        expect(result.meta?.loadedAddresses?.writable[0].toBase58()).toBe(FEE_PAYER);
-        expect(result.meta?.loadedAddresses?.readonly[0].toBase58()).toBe(RECIPIENT);
+        expect(feePayer?.pubkey.toBase58()).toBe(FEE_PAYER);
+        expect(feePayer?.source).toBe('transaction');
+        expect(recipient?.source).toBe('lookupTable');
+        expect(result.meta?.loadedAddresses?.writable[0]?.toBase58()).toBe(FEE_PAYER);
+        expect(result.meta?.loadedAddresses?.readonly[0]?.toBase58()).toBe(RECIPIENT);
     });
 
     it('should adapt parsed and partially decoded instructions, including inner ones', () => {
         const result = adaptParsedTransaction(createResponse());
         const [instruction] = result.transaction.message.instructions;
-        const [innerInstruction] = result.meta?.innerInstructions?.[0].instructions ?? [];
+        const [innerGroup] = result.meta?.innerInstructions ?? [];
+        const [innerInstruction] = innerGroup?.instructions ?? [];
+        assert.isDefined(innerInstruction);
 
+        expect(innerGroup?.index).toBe(1);
         expect(instruction).toMatchObject({ parsed: { type: 'transfer' }, program: 'system' });
-        expect(instruction.programId.toBase58()).toBe(SYSTEM_PROGRAM);
+        expect(instruction?.programId.toBase58()).toBe(SYSTEM_PROGRAM);
         expect(innerInstruction).toMatchObject({ data: '3Bxs4' });
-        expect('accounts' in innerInstruction && innerInstruction.accounts[0].toBase58()).toBe(FEE_PAYER);
+        expect('accounts' in innerInstruction && innerInstruction.accounts[0]?.toBase58()).toBe(FEE_PAYER);
     });
 
-    it('should pass token balances through with their stringified amounts intact', () => {
+    it('should parse a token balance to its exact amount', () => {
         const [postTokenBalance] = adaptParsedTransaction(createResponse()).meta?.postTokenBalances ?? [];
+        assert.isDefined(postTokenBalance);
 
         expect(postTokenBalance).toEqual({
             accountIndex: 1,
             mint: MINT,
             owner: RECIPIENT,
-            programId: SYSTEM_PROGRAM,
-            uiTokenAmount: { amount: '15000000', decimals: 6, uiAmount: 15, uiAmountString: '15' },
+            tokenAmount: { amount: 15000000n, decimals: 6 },
         });
-        expect(typeof postTokenBalance.uiTokenAmount.uiAmount).toBe('number');
     });
 
-    // Cards render these payloads with JSON.stringify, which throws on a bigint, and the receipt
-    // model validates them against superstruct `number()` schemas.
-    it('should leave no bigint anywhere in the adapted transaction', () => {
+    // The receipt model validates the parsed instructions against superstruct `number()` schemas.
+    it('should leave no bigint in the adapted transaction outside the token amounts', () => {
         const result = adaptParsedTransaction(
             createResponse({ meta: createMeta({ err: { InstructionError: [1n, { Custom: 6001n }] } }) }),
         );
+        const meta = { ...result.meta, postTokenBalances: undefined, preTokenBalances: undefined };
 
-        expect(() => JSON.stringify(result)).not.toThrow();
-        expect(findBigIntPath(result)).toBeUndefined();
+        expect(findBigIntPath({ ...result, meta })).toBeUndefined();
     });
 
     it('should convert instruction error indices and codes so the error formatters can do arithmetic', () => {
@@ -147,8 +148,30 @@ describe('adaptParsedTransaction', () => {
 
     it('should convert numbers nested inside a parsed instruction', () => {
         const [instruction] = adaptParsedTransaction(createResponse()).transaction.message.instructions;
+        assert.isDefined(instruction);
 
         expect('parsed' in instruction && instruction.parsed.info.lamports).toBe(100_000_000);
+    });
+
+    it('should keep every digit of a transfer fee amount in a parsed instruction', () => {
+        const response = createResponse();
+        const message = {
+            ...response.transaction.message,
+            instructions: [
+                {
+                    parsed: { info: { maximumFee: 18_446_744_073_709_551_615n, mint: MINT }, type: 'setTransferFee' },
+                    program: 'spl-token',
+                    programId: SYSTEM_PROGRAM,
+                },
+            ],
+        };
+        const [instruction] = adaptParsedTransaction({
+            ...response,
+            transaction: { ...response.transaction, message },
+        }).transaction.message.instructions;
+        assert.isDefined(instruction);
+
+        expect('parsed' in instruction && instruction.parsed.info.maximumFee).toBe(18_446_744_073_709_551_615n);
     });
 
     it.each([

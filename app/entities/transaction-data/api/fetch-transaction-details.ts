@@ -1,5 +1,6 @@
 import { getRpc } from '@entities/cluster/@x/transaction-data';
-import { MAX_SUPPORTED_TRANSACTION_VERSION, signature as createSignature } from '@solana/kit';
+import { MAX_PARSED_TRANSACTION_VERSION, toTransactionIndexKey } from '@explorer/parsers/transaction';
+import type { MAX_SUPPORTED_TRANSACTION_VERSION } from '@solana/kit';
 
 import { adaptParsedTransaction } from '../lib/adapt-parsed-transaction';
 import type { TransactionWithMeta } from '../model/types';
@@ -18,15 +19,16 @@ import type { TransactionWithMeta } from '../model/types';
 export async function fetchTransactionDetails(
     url: string,
     signature: string,
-    options?: { abortSignal?: AbortSignal },
+    options?: { abortSignal?: AbortSignal | undefined },
 ): Promise<TransactionWithMeta | null> {
     const response = await getRpc(url)
-        .getTransaction(createSignature(signature), {
+        .getTransaction(toTransactionIndexKey(signature), {
             commitment: 'confirmed',
             encoding: 'jsonParsed',
-            maxSupportedTransactionVersion: MAX_SUPPORTED_TRANSACTION_VERSION,
+            // kit 8.6.0 types maxSupportedTransactionVersion without v2, which the RPC accepts
+            maxSupportedTransactionVersion: MAX_PARSED_TRANSACTION_VERSION as typeof MAX_SUPPORTED_TRANSACTION_VERSION,
         })
-        .send({ abortSignal: options?.abortSignal });
+        .send({ ...(options?.abortSignal !== undefined && { abortSignal: options.abortSignal }) });
 
     if (response === null) {
         // The cache providers distinguish "fetched, not found" from "not fetched yet" by null vs undefined.

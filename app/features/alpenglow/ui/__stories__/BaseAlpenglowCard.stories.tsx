@@ -1,8 +1,8 @@
-import { nextjsParameters, withCluster } from '@storybook-config/decorators';
+import { withCluster } from '@storybook-config/decorators';
 import type { Meta, StoryObj } from '@storybook-config/types';
 import { Cluster } from '@utils/cluster';
 
-import { type AlpenglowUpgrade } from '../../lib/genesis-cert';
+import type { AlpenglowUpgrade } from '../../lib/genesis-cert';
 import { BaseAlpenglowCard } from '../BaseAlpenglowCard';
 
 const MIGRATED: AlpenglowUpgrade = {
@@ -13,7 +13,6 @@ const MIGRATED: AlpenglowUpgrade = {
 const meta = {
     component: BaseAlpenglowCard,
     decorators: [withCluster],
-    parameters: nextjsParameters,
     tags: ['autodocs', 'test'],
     title: 'Features/Alpenglow/AlpenglowCard',
 } satisfies Meta<typeof BaseAlpenglowCard>;

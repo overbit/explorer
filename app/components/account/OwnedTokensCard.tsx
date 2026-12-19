@@ -4,9 +4,19 @@ import { Address } from '@components/common/Address';
 import { ErrorCard } from '@components/common/ErrorCard';
 import { LoadingCard } from '@components/common/LoadingCard';
 import { cn } from '@components/shared/utils';
-import { deriveScaledUiAmountMultiplier, orderMintsByVerification, type TokenInfo } from '@entities/token-info';
-import { useTokenInfos } from '@entities/token-info/client';
-import { TokenInfoWithPubkey, useAccountOwnedTokens, useFetchAccountOwnedTokens } from '@providers/accounts/tokens';
+import { formatUiAmount, type TokenAmount } from '@entities/token-amount';
+import {
+    deriveScaledUiAmountMultiplier,
+    orderMintsByVerification,
+    type TokenInfo,
+    useTokenInfo,
+    useVerifiedTokenInfos,
+} from '@entities/token-info';
+import {
+    type TokenInfoWithPubkey,
+    useAccountOwnedTokens,
+    useFetchAccountOwnedTokens,
+} from '@providers/accounts/tokens';
 import { FetchStatus } from '@providers/cache';
 import { useCluster } from '@providers/cluster';
 import { PublicKey } from '@solana/web3.js';
@@ -78,11 +88,13 @@ function HoldingsCard({ display, tokens }: { display: Display; tokens: TokenInfo
     const holdings = useMemo(() => aggregateByMint(tokens), [tokens]);
     const mints = useMemo(() => Array.from(holdings.keys()), [holdings]);
 
-    // Every mint, not just the visible ones: ordering needs each mint's verified status.
-    const { isLoading, tokenInfos } = useTokenInfos(mints, cluster, genesisHash);
+    const { isLoading, tokenInfos: verifiedTokenInfos } = useVerifiedTokenInfos({ cluster, genesisHash, mints });
 
     // A permutation of `mints`, so its length is the distinct mint count the footer reports.
-    const orderedMints = useMemo(() => orderMintsByVerification(mints, tokenInfos), [mints, tokenInfos]);
+    const orderedMints = useMemo(
+        () => orderMintsByVerification(mints, verifiedTokenInfos),
+        [mints, verifiedTokenInfos],
+    );
 
     // Hold the spinner rather than paint an arbitrary order that reshuffles a moment later.
     if (isLoading) {
@@ -95,7 +107,7 @@ function HoldingsCard({ display, tokens }: { display: Display; tokens: TokenInfo
         .slice(0, visibleCount)
         .map(mintAddress => {
             const token = holdings.get(mintAddress);
-            return token ? { mintAddress, token, tokenInfo: tokenInfos.get(mintAddress) } : null;
+            return token ? { mintAddress, token, verifiedTokenInfo: verifiedTokenInfos.get(mintAddress) } : null;
         })
         .filter((row): row is TokenRowData => row !== null);
 
@@ -105,32 +117,22 @@ function HoldingsCard({ display, tokens }: { display: Display; tokens: TokenInfo
             cellClassName: 'p-0',
             header: 'Logo',
             hideOnMobile: true,
-            render: ({ tokenInfo }) => <TokenLogo tokenInfo={tokenInfo} />,
+            render: row => <TokenLogo row={row} />,
         },
         {
             header: 'Mint Address',
             mobileLabel: 'Mint',
-            mobileRender: ({ mintAddress, tokenInfo }) => (
+            mobileRender: row => (
                 <div className="flex min-w-0 items-center gap-2">
-                    <TokenLogo tokenInfo={tokenInfo} />
-                    <Address pubkey={new PublicKey(mintAddress)} link tokenLabelInfo={tokenInfo} />
+                    <TokenLogo row={row} />
+                    <MintAddress row={row} />
                 </div>
             ),
-            render: ({ mintAddress, tokenInfo }) => (
-                <Address pubkey={new PublicKey(mintAddress)} link tokenLabelInfo={tokenInfo} />
-            ),
+            render: row => <MintAddress row={row} />,
         },
         {
             header: isDetail ? 'Total Balance' : 'Balance',
-            render: ({ token, tokenInfo }) => (
-                <>
-                    {token.amount} {tokenInfo?.symbol}
-                    <ScaledUiAmountMultiplierTooltip
-                        rawAmount={new BigNumber(token.rawAmount).shiftedBy(-(token.decimals || 0)).toString()}
-                        scaledUiAmountMultiplier={{ multiplier: token.scaledUiAmountMultiplier, status: 'known' }}
-                    />
-                </>
-            ),
+            render: row => <TokenBalance row={row} />,
         },
     ];
 
@@ -167,27 +169,52 @@ function HoldingsCard({ display, tokens }: { display: Display; tokens: TokenInfo
 type TokenRowData = {
     mintAddress: string;
     token: MappedToken;
-    tokenInfo: TokenInfo | undefined;
+    verifiedTokenInfo: TokenInfo | undefined;
 };
 
 type MappedToken = {
-    amount: string;
-    decimals: number;
     pubkey: string;
-    rawAmount: string;
-    scaledUiAmountMultiplier: string;
+    rawAmount: TokenAmount;
+    scaledUiAmountMultiplier: string | undefined;
+    uiAmount: BigNumber;
 };
 
-function TokenLogo({ tokenInfo }: { tokenInfo: TokenInfo | undefined }) {
+function TokenLogo({ row }: { row: TokenRowData }) {
+    const tokenInfo = useRowTokenInfo(row);
     return (
         <ProxiedImage
             alt="Token icon"
             className="h-6 w-6 rounded-full border-4 border-solid border-dk-gray-700-dark"
             height={16}
-            uri={tokenInfo?.logoURI ?? undefined}
+            uri={tokenInfo?.logoURI}
             width={16}
         />
     );
+}
+
+function MintAddress({ row }: { row: TokenRowData }) {
+    const tokenInfo = useRowTokenInfo(row);
+    return <Address pubkey={new PublicKey(row.mintAddress)} link tokenLabelInfo={tokenInfo} />;
+}
+
+function TokenBalance({ row }: { row: TokenRowData }) {
+    const { token } = row;
+    const tokenInfo = useRowTokenInfo(row);
+    return (
+        <>
+            {formatUiAmount(token.uiAmount)} {tokenInfo?.symbol}
+            <ScaledUiAmountMultiplierTooltip
+                rawAmount={token.rawAmount}
+                scaledUiAmountMultiplier={{ multiplier: token.scaledUiAmountMultiplier, status: 'known' }}
+            />
+        </>
+    );
+}
+
+function useRowTokenInfo({ mintAddress, verifiedTokenInfo }: TokenRowData): TokenInfo | undefined {
+    const { cluster, genesisHash } = useCluster();
+    const { tokenInfo } = useTokenInfo({ cluster, genesisHash, mint: verifiedTokenInfo ? undefined : mintAddress });
+    return verifiedTokenInfo ?? tokenInfo;
 }
 
 /** Insertion order is RPC order, which the verification tiering preserves within a tier. */
@@ -197,27 +224,15 @@ function aggregateByMint(tokens: TokenInfoWithPubkey[]): Map<string, MappedToken
     for (const { info: token, pubkey } of tokens) {
         const mintAddress = token.mint.toBase58();
         const existing = byMint.get(mintAddress);
-        const decimals = token.tokenAmount.decimals;
-
-        let amount = token.tokenAmount.uiAmountString;
-        // Accumulated alongside `amount` so the tooltip's pre-scaling value matches the total the row renders.
-        let rawAmount = token.tokenAmount.amount;
-        if (existing) {
-            amount = new BigNumber(existing.amount).plus(token.tokenAmount.uiAmountString).toString();
-            rawAmount = new BigNumber(existing.rawAmount).plus(token.tokenAmount.amount).toString();
-        }
+        const { amount, decimals, uiAmountString } = token.tokenAmount;
 
         byMint.set(mintAddress, {
-            amount,
-            decimals,
             pubkey: pubkey.toBase58(),
-            rawAmount,
+            // Accumulated alongside `uiAmount` so the tooltip's pre-scaling value matches the total the row renders.
+            rawAmount: { amount: (existing?.rawAmount.amount ?? 0n) + amount, decimals },
             // Multiplier is a per-mint ratio, so one account's raw/ui pair is enough to derive it.
-            scaledUiAmountMultiplier: deriveScaledUiAmountMultiplier(
-                token.tokenAmount.amount,
-                decimals,
-                token.tokenAmount.uiAmountString,
-            ),
+            scaledUiAmountMultiplier: deriveScaledUiAmountMultiplier(amount, decimals, uiAmountString),
+            uiAmount: existing ? existing.uiAmount.plus(uiAmountString) : new BigNumber(uiAmountString),
         });
     }
 

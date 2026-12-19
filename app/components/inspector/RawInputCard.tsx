@@ -1,39 +1,18 @@
 import { getBase58Encoder } from '@solana/kit';
-import { PublicKey, VersionedMessage } from '@solana/web3.js';
+import { PublicKey } from '@solana/web3.js';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import React from 'react';
 
 import { Logger } from '@/app/shared/lib/logger';
-import { MIN_MESSAGE_LENGTH, parseTransactionBytes } from '@/app/shared/lib/parse-transaction-bytes';
-import { bridgeV1MessageBytes, isV1MessageBytes } from '@/app/shared/lib/v1-message-bridge';
+import { MIN_MESSAGE_LENGTH } from '@/app/shared/lib/parse-transaction-bytes';
 
 import { BaseInspectorInput } from './BaseInspectorInput';
+import { decodeInspectorInput, type InspectorData } from './inspector-data';
 import { InspectorInstructions } from './InspectorInstructions';
-import type { InspectorData, TransactionData } from './InspectorPage';
 
 const BASE58_ENCODER = getBase58Encoder();
 
 export { MIN_MESSAGE_LENGTH };
-
-function getTransactionDataFromUserSuppliedBytes(bytes: Uint8Array): TransactionData {
-    const { messageBytes, signatures } = parseTransactionBytes(bytes);
-    if (isV1MessageBytes(messageBytes)) {
-        const { message, transactionConfig } = bridgeV1MessageBytes(messageBytes);
-        return {
-            message,
-            rawMessage: messageBytes,
-            transactionConfig,
-            version: 1,
-            ...(signatures ? { signatures } : undefined),
-        };
-    }
-    const message = VersionedMessage.deserialize(messageBytes);
-    return {
-        message,
-        rawMessage: messageBytes,
-        ...(signatures ? { signatures } : undefined),
-    };
-}
 
 function parseAccountAddresses(input: string): string[] {
     // Split by commas, newlines, or spaces and filter out empty strings
@@ -50,7 +29,7 @@ export function RawInput({
     value,
     setTransactionData,
 }: {
-    value?: string;
+    value?: string | undefined;
     setTransactionData: (param: InspectorData | undefined) => void;
 }) {
     const rawInput = React.useRef<HTMLTextAreaElement>(null);
@@ -89,16 +68,17 @@ export function RawInput({
         // First try to parse as an account address
         try {
             const accounts = parseAccountAddresses(input);
-            if (accounts.length > 0) {
+            const account = accounts[0];
+            if (account !== undefined) {
                 if (accounts.length > 1) {
                     setError('Please provide only one account address');
                     return;
                 }
 
                 // Necessary to validate the account address
-                new PublicKey(accounts[0]);
+                new PublicKey(account);
 
-                setTransactionData({ account: accounts[0] });
+                setTransactionData({ account });
                 setError(undefined);
                 return;
             }
@@ -124,7 +104,7 @@ export function RawInput({
             if (buffer.length < MIN_MESSAGE_LENGTH) {
                 throw new Error('Input is not long enough to be a valid transaction message.');
             }
-            const transactionData = getTransactionDataFromUserSuppliedBytes(buffer);
+            const transactionData = decodeInspectorInput(buffer);
             setTransactionData(transactionData);
             setError(undefined);
         } catch (err) {

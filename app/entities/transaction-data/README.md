@@ -17,7 +17,7 @@ STAGE 1 — sync, no I/O                                        per instruction
                                                         ├──→ InstructionNames
   compiled bytes ────────────→ resolveNamesFromData ────┘    { name         }
        (simulation, history rows)                            { programName  }
-                    both call findProgramName → programName   { nameLookup? }
+  Cluster ─→ both call programLabel → programName            { nameLookup? }
 
 STAGE 2 — async, the ONLY I/O in the pipeline                    per transaction, one batch
 ─────────────────────────────────────────────────────────────────────────────
@@ -27,9 +27,12 @@ STAGE 2 — async, the ONLY I/O in the pipeline                    per transacti
 
 STAGE 3 — sync, no I/O                                        per instruction
 ─────────────────────────────────────────────────────────────────────────────
-  (InstructionNames, Map) ──→ applyNameSources · applyNameSourcesToSummaries
+  (InstructionNames, Map, Cluster) ──→ applyNameSources · applyNameSourcesToSummaries
                                     └─→ NAME_SOURCES, first hit wins
 ```
+
+In stage 3, `programLabelOrIdlName` keeps the label that `programLabel` gives a program on the cluster, and
+takes the IDL name only for a program with no label there.
 
 `name` and `programName` are required keys holding `string | undefined`, not optional keys — see the
 comment on `ResolvedNames` in `lib/types.ts` for why that distinction is load-bearing. Only `nameLookup`
@@ -39,16 +42,16 @@ Stages 2 and 3 are wrapped together by the hooks the barrel exports, so a consum
 
 | Surface | Stage 1 | Stages 2 + 3 |
 | --- | --- | --- |
-| account-page transaction history | `getCompiledInstructionSummaries` | `useResolvedSummaryNames` |
+| account-page transaction history | `getInstructionSummaries` | `useResolvedSummaryNames` |
 | CU profiling chart and Logs card on the transaction page | `toNamedInstruction` | `useTransactionInstructionNames` |
-| instruction simulation | `resolveNamesFromData` | `useResolvedInstructionNames` |
+| instruction simulation | `toNamedInstruction` | `useResolvedInstructionNames` |
 | transaction-share OG image | `getInstructionSummaries` | `getIdlNames` + `applyNameSourcesToSummaries` |
 
-Those four are the only consumers. `getInstructionSummaries` calls `resolveInstructionNames` per
-instruction and adds the sentinels. `getCompiledInstructionSummaries` does the same from a wire message
-with `resolveNamesFromData`, so every history-row name comes from a name source. The CU chart and the Logs
-card call `useTransactionInstructionNames`, which runs `toNamedInstruction` on each instruction, so they
-keep the `undefined` and show their own fallback.
+Those four are the only consumers. For a `TransactionWithMeta`, `getInstructionSummaries` calls
+`resolveInstructionNames` per instruction and adds the sentinels. For the instructions of a `ParsedTransaction`
+decoded from wire bytes, it does the same with `resolveNamesFromData`, so every history-row name comes from a
+name source. The CU chart and the Logs card call `useTransactionInstructionNames`, which runs
+`toNamedInstruction` on each instruction, so they keep the `undefined` and show their own fallback.
 
 The OG image is the first consumer that runs **server side**. Every other one reaches stages 2 and 3
 through a hook, which a route handler cannot call, so it runs both itself: stage 2 through `getIdlNames`
@@ -121,7 +124,7 @@ Two things are held back from it. The built-in sources below are one. The other 
 `resolveProgramIdlNames` both filter out of the fetch entirely: those programs never reach the IDL source
 whether or not a built-in source names them. That set is why the ✅ rows in the table below are not
 programs we *chose* not to read an IDL for. The fetch refuses them structurally. It also covers builtins
-with no built-in source at all (Config, Ed25519, Secp256k1, the loaders other than BPF Loader 2 and the
+with no built-in source at all (Config, Secp256k1, the loaders other than BPF Loader 2 and the
 upgradeable one), which stay unnamed by design rather than by omission.
 
 The built-in sources are a short list of exceptions, kept for three reasons.
@@ -137,15 +140,17 @@ on-chain account and can appear the day after this was checked. Re-check with
 | `program-client-name` → **Token-2022** | ❌ none |
 | `program-client-name` → Address Lookup Table | not checked; the fetch refuses it (`NON_ANCHOR_PROGRAMS`) |
 | `native-program-name` → Vote, BPF Loader 2, upgradeable BPF loader | not checked; the fetch refuses them (`NON_ANCHOR_PROGRAMS`) |
+| **Ed25519** | ❌ none on mainnet, devnet or testnet (checked 2026-12-07) |
 | **ZK ElGamal**, **Lighthouse**, **Mango**, **Serum** | ❌ none |
 | **Pyth** | ❌ none on mainnet, devnet or testnet (checked 2026-09-01) |
 | **Token Swap** | ❌ none (program frozen; names come from a leading u8 tag) |
 | **Wormhole** | ❌ none (program frozen; names come from a leading u8 tag) |
 
-Three could not use an IDL even if one existed, because none of them has a discriminator to match on.
+Four could not use an IDL even if one existed, because none of them has a discriminator to match on.
 Serum reads a u32 instruction code after a 1-byte version prefix, and Pyth a u32 instruction index after
 a u32 version. `memo-name` reads nothing at all — a memo's entire instruction data is its UTF-8 text, so
-the program id is the whole lookup.
+the program id is the whole lookup. The Ed25519 source reads only the length of the data. The
+Ed25519 program has one instruction, and its data starts with a signature count.
 
 **2. The IDL wording would split one instruction across two surfaces.** The System IDL names its transfer
 `transferSol`; the RPC's `parsed.type` calls it `transfer`. A fetched transaction is named from
@@ -183,9 +188,7 @@ around it, while its tooltip shows one row alone, where `Instruction #4` identif
 needs one.
 
 Within the pipeline, `toSummary` is the only place those sentinels are introduced. Everything
-upstream of it returns `undefined`. `getProgramName` in `lib/get-program-name.ts` also defaults to
-`UNKNOWN_PROGRAM_NAME`, but it serves callers outside naming; the pipeline uses its `findProgramName`
-sibling, which returns `undefined`.
+upstream of it returns `undefined`.
 
 ## Everything else
 

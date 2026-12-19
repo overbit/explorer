@@ -7,19 +7,22 @@ export type FailedTransactionSignatures = Set<string>;
 export type ParsedTransactionResult =
     { status: 'loaded'; transaction: TransactionWithMeta } | { status: 'failed' } | { status: 'skipped' };
 
-// `getTransactionsForAddress` returns a transaction's position within its slot; the standard
-// `getSignaturesForAddress` does not. Optional so both sources share one row type.
-export type HistoryRow = ConfirmedSignatureInfo & { transactionIndex?: number };
+export type HistoryRow = Omit<ConfirmedSignatureInfo, 'memo'> & {
+    memo?: string | null | undefined;
+    // `getTransactionsForAddress` returns a transaction's position within its slot; the standard
+    // `getSignaturesForAddress` does not. Optional so both sources share one row type.
+    transactionIndex?: number | undefined;
+};
 
 export type AccountHistory = {
     fetched: HistoryRow[];
-    transactionMap?: TransactionMap;
-    failedTransactionSignatures?: FailedTransactionSignatures;
-    filtered?: boolean;
+    transactionMap?: TransactionMap | undefined;
+    failedTransactionSignatures?: FailedTransactionSignatures | undefined;
+    filtered?: boolean | undefined;
     foundOldest: boolean;
     // Opaque cursor returned by the RPC; threaded back to load the next page. Absent once
     // the stream ends — the wire's `null` is normalised away at the api boundary.
-    paginationToken?: string;
+    paginationToken?: string | undefined;
 };
 
 export type HistoryUpdate =

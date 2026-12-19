@@ -1,4 +1,4 @@
-import type { TransactionVersion } from '@solana/kit';
+import type { TransactionVersion } from '@explorer/parsers/transaction';
 
 import { type BlockData, isBlockTransaction } from '../model/types';
 
@@ -21,6 +21,7 @@ export const BLOCK_TRANSACTION_VERSIONS: { label: string; version: TransactionVe
     { label: 'Legacy', version: 'legacy' },
     { label: 'v0', version: 0 },
     { label: 'v1', version: 1 },
+    { label: 'v2', version: 2 },
 ];
 
 // Counts the message versions in a block so the overview can show the mix rather than a bare
@@ -30,7 +31,8 @@ export function summarizeBlockTransactionVersions(block: BlockData): BlockTransa
     const counts = new Map<TransactionVersion, number>();
     for (const tx of block.transactions) {
         if (!isBlockTransaction(tx)) continue;
-        counts.set(tx.message.version, (counts.get(tx.message.version) ?? 0) + 1);
+        const { version } = tx.parsedTransaction;
+        counts.set(version, (counts.get(version) ?? 0) + 1);
     }
 
     const total = Array.from(counts.values()).reduce((sum, count) => sum + count, 0);

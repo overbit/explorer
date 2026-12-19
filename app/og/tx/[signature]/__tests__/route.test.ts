@@ -1,4 +1,5 @@
 import { gen } from '@__fixtures__/gen';
+import { V2_TRANSACTION_ID } from '@entities/transaction-data/__fixtures__/wire-transactions';
 import {
     getTxShareData,
     type OgGlows,
@@ -8,7 +9,7 @@ import {
 import { Cluster } from '@utils/cluster';
 import { ImageResponse } from 'next/og';
 import { NextRequest } from 'next/server';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { assert, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { GET } from '../route';
 
@@ -76,6 +77,20 @@ describe('should handle GET /og/tx/[signature]', () => {
         expect(response.headers.get('Cache-Control')).toBe(RESOLVED_CACHE_CONTROL);
     });
 
+    it('should accept a v2 transaction ID', async () => {
+        const response = await GET(makeRequest(V2_TRANSACTION_ID), makeProps(V2_TRANSACTION_ID));
+
+        expect(response.status).toBe(200);
+        expect(getTxShareData).toHaveBeenCalledWith(V2_TRANSACTION_ID, Cluster.Mainnet);
+    });
+
+    it('should resolve a v2 transaction against edgenet when the cluster param is edgenet', async () => {
+        const response = await GET(makeRequest(V2_TRANSACTION_ID, 'edgenet'), makeProps(V2_TRANSACTION_ID));
+
+        expect(response.status).toBe(200);
+        expect(getTxShareData).toHaveBeenCalledWith(V2_TRANSACTION_ID, Cluster.Edgenet);
+    });
+
     it('should return 400 for an invalid transaction signature', async () => {
         const response = await GET(makeRequest('not-a-signature'), makeProps('not-a-signature'));
 
@@ -141,7 +156,9 @@ describe('should handle GET /og/tx/[signature]', () => {
         expect(response.headers.get('Content-Type')).toBe('image/png');
         // A just-landed transaction reads as not-found, so this card must expire long before a resolved one.
         expect(response.headers.get('Cache-Control')).toBe(FALLBACK_CACHE_CONTROL);
-        const [element] = vi.mocked(ImageResponse).mock.calls[0];
+        const call = vi.mocked(ImageResponse).mock.calls[0];
+        assert.isDefined(call);
+        const [element] = call;
         // `ReactElement` declares its props as `unknown`, so the shape this route passes is named here.
         expect((element.props as { data?: TxShareData }).data).toBeUndefined();
     });
@@ -149,7 +166,9 @@ describe('should handle GET /og/tx/[signature]', () => {
     it('should hand the card both glows', async () => {
         await GET(makeRequest(SIGNATURE), makeProps(SIGNATURE));
 
-        const [element] = vi.mocked(ImageResponse).mock.calls[0];
+        const call = vi.mocked(ImageResponse).mock.calls[0];
+        assert.isDefined(call);
+        const [element] = call;
         // `ReactElement` declares its props as `unknown`, so the shape this route passes is named here.
         expect((element.props as { glows?: OgGlows }).glows).toEqual({
             failed: 'data:image/png;base64,failed',
@@ -187,7 +206,9 @@ describe('should handle GET /og/tx/[signature]', () => {
         expect(response.status).toBe(200);
         expect(response.headers.get('Content-Type')).toBe('image/png');
         expect(response.headers.get('Cache-Control')).toBe(FALLBACK_CACHE_CONTROL);
-        const [element] = vi.mocked(ImageResponse).mock.calls[0];
+        const call = vi.mocked(ImageResponse).mock.calls[0];
+        assert.isDefined(call);
+        const [element] = call;
         expect(element.type).toBe(TxImageNotAvailable);
         expect((element.props as { signature?: string }).signature).toBe(SIGNATURE);
     });

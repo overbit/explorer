@@ -9,6 +9,7 @@ export type FormattedBaseReceipt = {
     };
     total: {
         raw: number;
+        baseUnits: string;
         formatted: string;
         unit: string;
     };
@@ -16,20 +17,22 @@ export type FormattedBaseReceipt = {
     sender: {
         address: string;
         truncated: string;
-        domain?: string;
+        domain?: string | undefined;
     };
     receiver: {
         address: string;
         truncated: string;
-        domain?: string;
+        domain?: string | undefined;
     };
     memo?: string | undefined;
     logoURI?: string | undefined;
-    transfers?: Array<{
-        amount: { formatted: string; raw: number; unit: string };
-        receiver: { address: string; truncated: string };
-        sender: { address: string; truncated: string };
-    }>;
+    transfers?:
+        | Array<{
+              amount: { baseUnits: string; formatted: string; raw: number; unit: string };
+              receiver: { address: string; truncated: string };
+              sender: { address: string; truncated: string };
+          }>
+        | undefined;
 };
 
 export type FormattedReceiptToken = FormattedBaseReceipt & {

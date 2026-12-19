@@ -1,40 +1,27 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { SWRConfig } from 'swr';
-import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { assert, beforeEach, describe, expect, test, vi } from 'vitest';
 
 vi.mock('next/navigation');
 
-vi.mock('@/app/entities/cluster/api/fetch-genesis-hash', () => ({
-    fetchGenesisHash: vi.fn(async () => 'genesis'),
-}));
+vi.mock('@/app/entities/cluster/api/fetch-genesis-hash', async () => {
+    const { GENESIS_HASHES } = await import('@entities/chain-id');
+    return { fetchGenesisHash: vi.fn(async () => GENESIS_HASHES.MAINNET) };
+});
 
 const mockGetMultipleAccounts = vi.fn();
 const mockGetAccountInfo = vi.fn();
 
-const mockRpc = () => ({
-    getAccountInfo: (...args: unknown[]) => ({
-        send: async () => ({ value: await mockGetAccountInfo(...args) }),
-    }),
-    getMultipleAccounts: (...args: unknown[]) => ({
-        send: async () => ({ value: await mockGetMultipleAccounts(...args) }),
-    }),
-});
-
-vi.mock('@entities/cluster/@x/account', async () => {
-    const actual = await vi.importActual<typeof import('@entities/cluster/@x/account')>('@entities/cluster/@x/account');
-    return { ...actual, getRpc: vi.fn(() => mockRpc()) };
-});
-
-vi.mock('@entities/cluster', async () => {
-    const actual = await vi.importActual<typeof import('@entities/cluster')>('@entities/cluster');
-    return { ...actual, getRpc: vi.fn(() => mockRpc()) };
-});
+vi.mock('@/app/entities/cluster/api/get-rpc', () => ({
+    getRpc: () => rpcValueStub({ getAccountInfo: mockGetAccountInfo, getMultipleAccounts: mockGetMultipleAccounts }),
+}));
 
 import { DEFAULT_BLOCKHASH, gen } from '@__fixtures__/gen';
 import { Message, MessageV0, PublicKey, type VersionedMessage } from '@solana/web3.js';
 import React from 'react';
 
+import { rpcValueStub } from '@/app/__tests__/mock-rpc';
 import * as stubs from '@/app/__tests__/mock-stubs';
 import * as mock from '@/app/__tests__/mocks';
 import { AccountsProvider, useFetchAccountInfo } from '@/app/providers/accounts';
@@ -303,5 +290,7 @@ function unparseableTable() {
 
 async function openFirstViewer() {
     const sizeButtons = await screen.findAllByRole('button', { name: '4 bytes' });
-    await userEvent.click(sizeButtons[0]);
+    const [sizeButton] = sizeButtons;
+    assert.isDefined(sizeButton);
+    await userEvent.click(sizeButton);
 }

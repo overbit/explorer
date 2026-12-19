@@ -1,14 +1,8 @@
 import { useClusterModal } from '@entities/cluster';
-import {
-    createNextjsParameters,
-    nextjsParameters,
-    withClusterModalOpen,
-    withClusterState,
-} from '@storybook-config/decorators';
+import { createNextjsParameters, withClusterModalOpen, withClusterState } from '@storybook-config/decorators';
 import { INITIAL_VIEWPORTS } from '@storybook-config/responsive-decorators';
 import type { Meta, StoryObj } from '@storybook-config/types';
 import { Cluster, ClusterStatus } from '@utils/cluster';
-import React from 'react';
 import { expect, within } from 'storybook/test';
 
 import type { SavedCluster } from '../../lib/cluster-storage';
@@ -19,7 +13,7 @@ const CUSTOM_URL = 'https://my-node.example/rpc?api-key=not-a-real-key';
 
 // What the two-line saved pill has to survive: a plain entry, an endpoint whose key lives in the query
 // and must not reach the visible line, and a name long enough to truncate over a host that also truncates.
-const SAVED: SavedCluster[] = [
+const SAVED: [SavedCluster, SavedCluster, SavedCluster] = [
     { name: 'My Local', url: 'http://localhost:8899' },
     { name: 'Staging', url: 'https://staging.example.com/rpc?api-key=not-a-real-key' },
     {
@@ -49,7 +43,6 @@ const meta = {
     component: ClusterModal,
     decorators: [withClusterModalOpen, withSavedClusters([])],
     parameters: {
-        ...nextjsParameters,
         docs: { story: { height: INITIAL_VIEWPORTS.ipad.styles.height } },
     },
     tags: ['autodocs', 'test'],
@@ -59,9 +52,9 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-export const Default: Story = {
+export const Default = {
     render: () => <ClusterModalWithReopen />,
-};
+} satisfies Story;
 
 // Neither line of the saved pill is reachable from `Default`, which starts with empty storage.
 export const WithSavedClusters: Story = {
@@ -79,7 +72,7 @@ export const WithSavedClusters: Story = {
 
 // Custom is the only cluster where the endpoint field, the save control and a selected saved entry exist
 // at all. `Default` sits on Mainnet and shows none of it.
-export const CustomCluster: Story = {
+export const CustomCluster = {
     decorators: [
         withClusterState({
             cluster: Cluster.Custom,
@@ -100,7 +93,7 @@ export const CustomCluster: Story = {
         expect(canvas.getByTestId('save-custom-cluster-btn')).toBeVisible();
     },
     render: () => <ClusterModalWithReopen />,
-};
+} satisfies Story;
 
 // The endpoint is already kept under a name, so the save control gives way and that entry is selected.
 export const CustomClusterSaved: Story = {

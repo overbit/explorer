@@ -1,8 +1,8 @@
+import { isTransactionIndexKey } from '@explorer/parsers/transaction';
 import { BaseTxImage, getTxShareData, loadOgGlows, TxImageNotAvailable } from '@features/transaction-share/server';
 import { Cluster, clusterFromSlug, type ServerCluster } from '@utils/cluster';
-import { isSignatureValid } from '@utils/tx';
 import { ImageResponse } from 'next/og';
-import { NextRequest, NextResponse } from 'next/server';
+import { type NextRequest, NextResponse } from 'next/server';
 import type { ReactElement } from 'react';
 
 import { Logger } from '@/app/shared/lib/logger';
@@ -27,7 +27,7 @@ type ClusterParam = { kind: 'ok'; cluster: ServerCluster } | { kind: 'invalid' }
 export async function GET(request: NextRequest, props: Props) {
     const { signature } = await props.params;
 
-    if (!isSignatureValid(signature)) {
+    if (!isTransactionIndexKey(signature)) {
         return new NextResponse('Invalid transaction signature', { status: 400 });
     }
 

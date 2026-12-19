@@ -1,4 +1,4 @@
-import { nextjsParameters, withClusterAndAccounts, withTokenInfoBatch } from '@storybook-config/decorators';
+import { withClusterAndAccounts } from '@storybook-config/decorators';
 import { withMockRpc } from '@storybook-config/responsive-decorators';
 import type { Meta, StoryObj } from '@storybook-config/types';
 import { expect, within } from 'storybook/test';
@@ -8,8 +8,7 @@ import { accountFixture, BASE_SLOT, voteAccountFixture, voteAccountV4Fixture } f
 
 const meta = {
     component: VoteAccountSection,
-    decorators: [withMockRpc, withClusterAndAccounts, withTokenInfoBatch],
-    parameters: nextjsParameters,
+    decorators: [withMockRpc, withClusterAndAccounts],
     tags: ['autodocs', 'test'],
     title: 'Features/Vote/VoteAccountSection',
 } satisfies Meta<typeof VoteAccountSection>;
@@ -55,7 +54,8 @@ export const MultipleAuthorizedVoters: Story = {
         account: accountFixture(),
         voteAccount: (() => {
             const voteAccount = voteAccountFixture(votes);
-            const voter = voteAccount.info.authorizedVoters[0].authorizedVoter;
+            const voter = voteAccount.info.authorizedVoters[0]?.authorizedVoter;
+            if (!voter) throw new Error('fixture has no authorized voter');
             voteAccount.info.authorizedVoters = [700, 701, 702].map(epoch => ({ authorizedVoter: voter, epoch }));
             return voteAccount;
         })(),

@@ -9,19 +9,18 @@ import {
     type InstructionNode,
     type RawInstructionNode,
 } from '@entities/instruction-card';
-import { fetchTokenInfoFromApi, getTokenInfoSwrKey } from '@entities/token-info';
+import { formatTokenAmount } from '@entities/token-amount';
+import { useTokenInfo } from '@entities/token-info';
 import { useFetchAccountInfo, useMintAccountInfo, useTokenAccountInfo } from '@providers/accounts';
 import { getOwn } from '@shared/lib/object';
 import { type AccountMeta, PublicKey } from '@solana/web3.js';
-import { capitalizeFirstLetter, normalizeTokenAmount } from '@utils/index';
+import { capitalizeFirstLetter } from '@utils/index';
 import { ParsedInfo } from '@validators/index';
 import React from 'react';
-import { create, is, Struct } from 'superstruct';
-import useSWR from 'swr';
+import { create, is, type Struct } from 'superstruct';
 
 import { useCluster } from '@/app/providers/cluster';
 import { toKitAddress } from '@/app/shared/lib/web3js-compat';
-import { Cluster } from '@/app/utils/cluster';
 import { TOKEN_IDS } from '@/app/utils/programs';
 
 import { IX_STRUCTS, IX_TITLES, TokenAmountUi, TokenInstructionType } from './types';
@@ -79,14 +78,11 @@ function TokenInstructionCard({
         }
     }, [fetchAccountInfo, mintAddress]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    const { cluster, url } = useCluster();
-    const { data: tokenDetails } = useSWR(
-        mintAddress ? getTokenInfoSwrKey(mintAddress, cluster, url) : null,
-        fetchTokenInfo,
-    );
+    const { cluster, genesisHash } = useCluster();
+    const { tokenInfo: tokenDetails } = useTokenInfo({ cluster, genesisHash, mint: mintAddress });
     const decimals =
         'tokenAmount' in info && is(info.tokenAmount, TokenAmountUi) ? info.tokenAmount.decimals : mintInfo?.decimals;
-    const tokenSymbol = mintAddress && tokenDetails ? tokenDetails.symbol : '';
+    const tokenSymbol = mintAddress && tokenDetails ? (tokenDetails.symbol ?? '') : '';
     const token = mintAddress !== undefined && address('Token', new PublicKey(mintAddress), { tokenLabel: true });
 
     // The RPC lists no accounts of an instruction it parses, so only a raw instruction has account rows.
@@ -124,13 +120,9 @@ function declaredStringFields(struct: Struct<TokenInfo, Record<string, Struct<un
     );
 }
 
-async function fetchTokenInfo([_, address, cluster, url]: ['get-token-info', string, Cluster, string]) {
-    return await fetchTokenInfoFromApi(new PublicKey(address), cluster, url);
-}
-
-/** An instruction without `amount` needs no mint, so it looks up no account. */
+/** An instruction without an amount needs no mint, so it looks up no account. */
 function amountAccount(info: TokenInfo): { mintAddress?: string; tokenAddress?: string } {
-    if (!('amount' in info) || info.amount === undefined) return {};
+    if (!Object.values(info).some(value => typeof value === 'bigint')) return {};
     if ('mint' in info && info.mint instanceof PublicKey) return { mintAddress: info.mint.toBase58() };
     if ('account' in info && info.account instanceof PublicKey) return { tokenAddress: info.account.toBase58() };
     if ('source' in info && info.source instanceof PublicKey) return { tokenAddress: info.source.toBase58() };
@@ -154,8 +146,10 @@ function splitAccounts(
 
     const args = [...rows];
     const accountNames = keys.map(({ pubkey }) => {
-        const index = args.findIndex(({ value }) => value.kind === 'address' && value.address === pubkey.toBase58());
-        return index === -1 ? '' : args.splice(index, 1)[0].name;
+        const row = args.find(({ value }) => value.kind === 'address' && value.address === pubkey.toBase58());
+        if (!row) return '';
+        args.splice(args.indexOf(row), 1);
+        return row.name;
     });
     return { accountNames, args };
 }
@@ -180,7 +174,7 @@ function infoRows({
         if (key === 'tokenAmount' && is(value, TokenAmountUi)) return tokenAmountRows(value, format);
         if (key === 'feeAmount' && is(value, TokenAmountUi)) return [amountRow(key, value.amount, format)];
         if (value instanceof PublicKey) return [addressRow(key, value)];
-        if (key === 'amount' && isNumeric(value)) return [amountRow(key, value, format)];
+        if (typeof value === 'bigint') return [amountRow(key, value, format)];
         if (stringFields.has(key) && typeof value === 'string') return [infoRow(key, value, { kind: 'string', value })];
         if (isNumeric(value)) return [infoRow(key, value, { kind: 'text', value })];
         if (typeof value === 'boolean') return [infoRow(key, value, { kind: 'text', value: String(value) })];
@@ -206,19 +200,13 @@ function tokenAmountRows({ amount, decimals }: TokenAmountUi, format: AmountForm
     return [amountRow('amount', amount, format), infoRow('decimals', decimals, { kind: 'text', value: decimals })];
 }
 
-function amountRow(name: string, value: string | number, format: AmountFormat): InfoRow {
-    const raw = value as number | Intl.StringNumericLiteral;
+function amountRow(name: string, value: bigint, format: AmountFormat): InfoRow {
+    const rawAmount = formatTokenAmount({ amount: value, decimals: 0 });
     if (format.kind === 'raw') {
-        return infoRow(name, value, { kind: 'text', value: new Intl.NumberFormat('en-US').format(raw) });
+        return infoRow(name, value, { kind: 'text', value: rawAmount });
     }
     const { decimals, tokenSymbol } = format;
-    const amount =
-        decimals === undefined
-            ? new Intl.NumberFormat('en-US').format(raw)
-            : new Intl.NumberFormat('en-US', {
-                  maximumFractionDigits: decimals,
-                  minimumFractionDigits: decimals,
-              }).format(normalizeTokenAmount(value, decimals));
+    const amount = decimals === undefined ? rawAmount : formatTokenAmount({ amount: value, decimals });
 
     return infoRow(decimals === undefined ? `${name} (raw)` : name, value, {
         kind: 'text',

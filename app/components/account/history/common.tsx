@@ -9,8 +9,9 @@ export function extractMintDetails(transactionWithMeta: TransactionWithMeta, min
     if (transactionWithMeta.meta?.preTokenBalances) {
         transactionWithMeta.meta.preTokenBalances.forEach(balance => {
             const account = transactionWithMeta.transaction.message.accountKeys[balance.accountIndex];
+            if (!account) return;
             mintMap.set(account.pubkey.toBase58(), {
-                decimals: balance.uiTokenAmount.decimals,
+                decimals: balance.tokenAmount.decimals,
                 mint: balance.mint,
             });
         });
@@ -19,8 +20,9 @@ export function extractMintDetails(transactionWithMeta: TransactionWithMeta, min
     if (transactionWithMeta.meta?.postTokenBalances) {
         transactionWithMeta.meta.postTokenBalances.forEach(balance => {
             const account = transactionWithMeta.transaction.message.accountKeys[balance.accountIndex];
+            if (!account) return;
             mintMap.set(account.pubkey.toBase58(), {
-                decimals: balance.uiTokenAmount.decimals,
+                decimals: balance.tokenAmount.decimals,
                 mint: balance.mint,
             });
         });

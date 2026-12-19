@@ -83,18 +83,23 @@ describe('hashProgramData', () => {
         expect(hashProgramData(programData)).toBe(expectedHash);
     });
 
-    it('should hash different content when null-authority data lacks the 32-byte placeholder', () => {
-        // If data doesn't have the placeholder, stripping 32 bytes removes real data
-        const programDataShort = makeProgramData({
+    it('should not strip any bytes when authority is null and data starts with the ELF header (Agave >= 4.5.0)', () => {
+        const programData = makeProgramData({
             authority: null,
-            rawBytes: programBytes,
-        });
-        const programDataFull = makeProgramData({
-            authority: PublicKey.default,
-            rawBytes: programBytes,
+            rawBytes: Buffer.concat([programBytes, trailingZeros]),
         });
 
-        expect(hashProgramData(programDataShort)).not.toBe(hashProgramData(programDataFull));
+        const expectedHash = Buffer.from(sha256(programBytes)).toString('hex');
+
+        expect(hashProgramData(programData)).toBe(expectedHash);
+    });
+
+    it('should not strip any bytes when the ELF header repeats 32 bytes into the program', () => {
+        // The ELF magic at offset 0 wins: the bytes at offset 32 belong to the program.
+        const program = Buffer.concat([programBytes, Buffer.alloc(24, 1), programBytes]);
+        const programData = makeProgramData({ authority: null, rawBytes: program });
+
+        expect(hashProgramData(programData)).toBe(Buffer.from(sha256(program)).toString('hex'));
     });
 
     it('should strip trailing zero bytes', () => {
@@ -112,16 +117,18 @@ describe('hashProgramData', () => {
         expect(hashProgramData(programData)).toBe(hashProgramData(dataNoTrailing));
     });
 
-    it('should handle all-zero data after offset when authority is null', () => {
-        const zeroData = Buffer.concat([staleAuthorityBytes, Buffer.alloc(8, 0)]);
-        const programData = makeProgramData({
-            authority: null,
-            rawBytes: zeroData,
-        });
+    it('should not strip any bytes when authority is null and no ELF header follows the first 32 bytes', () => {
+        // Without an ELF header at offset 32 nothing marks the first 32 bytes as a stale pubkey.
+        const data = Buffer.concat([staleAuthorityBytes, Buffer.alloc(8, 0)]);
+        const programData = makeProgramData({ authority: null, rawBytes: data });
 
-        // All-zero program data produces a hash of empty data (no crash)
-        const emptyHash = Buffer.from(sha256(Buffer.alloc(0))).toString('hex');
-        expect(hashProgramData(programData)).toBe(emptyHash);
+        expect(hashProgramData(programData)).toBe(Buffer.from(sha256(staleAuthorityBytes)).toString('hex'));
+    });
+
+    it('should hash empty data without throwing when authority is null', () => {
+        const programData = makeProgramData({ authority: null, rawBytes: Buffer.alloc(0) });
+
+        expect(hashProgramData(programData)).toBe(Buffer.from(sha256(Buffer.alloc(0))).toString('hex'));
     });
 });
 
@@ -148,6 +155,14 @@ describe('hashProgramBuffer', () => {
         const buffer = makeBuffer({
             authority: null,
             rawBytes: Buffer.concat([staleAuthorityBytes, programBytes]),
+        });
+        expect(hashProgramBuffer(buffer)).toBe(Buffer.from(sha256(programBytes)).toString('hex'));
+    });
+
+    it('should not skip any bytes when authority is null and data starts with the ELF header (Agave >= 4.5.0)', () => {
+        const buffer = makeBuffer({
+            authority: null,
+            rawBytes: Buffer.concat([programBytes, Buffer.alloc(64, 0)]),
         });
         expect(hashProgramBuffer(buffer)).toBe(Buffer.from(sha256(programBytes)).toString('hex'));
     });
@@ -310,7 +325,7 @@ describe('dedupeAndSortBuilds', () => {
             makeBuild({ build_id: 'b' }), // same identity, different build_id -> dropped
         ]);
         expect(result).toHaveLength(1);
-        expect(result[0].build_id).toBe('a');
+        expect(result[0]?.build_id).toBe('a');
     });
 
     it('should keep distinct trusted and untrusted rows for the same build', () => {
@@ -320,8 +335,8 @@ describe('dedupeAndSortBuilds', () => {
         ]);
         expect(result).toHaveLength(2);
         // trusted sorts first
-        expect(result[0].build_id).toBe('trusted');
-        expect(result[1].build_id).toBe('untrusted');
+        expect(result[0]?.build_id).toBe('trusted');
+        expect(result[1]?.build_id).toBe('untrusted');
     });
 
     it('should order by trusted, then matches_deployed, then most recent completed_at', () => {
@@ -362,11 +377,11 @@ describe('dedupeAndSortBuilds', () => {
         // Newest survives whether the older or the newer run appears first in the response.
         const olderFirst = dedupeAndSortBuilds([older, newer]);
         expect(olderFirst).toHaveLength(1);
-        expect(olderFirst[0].build_id).toBe('newer');
+        expect(olderFirst[0]?.build_id).toBe('newer');
 
         const newerFirst = dedupeAndSortBuilds([newer, older]);
         expect(newerFirst).toHaveLength(1);
-        expect(newerFirst[0].build_id).toBe('newer');
+        expect(newerFirst[0]?.build_id).toBe('newer');
     });
 
     it('should return an empty array unchanged', () => {
@@ -405,7 +420,7 @@ describe('OsecResolveHashResponse', () => {
 
     it('should reject a build missing a required field', () => {
         const raw = { builds: [makeBuild()], executable_hash: HASH };
-        delete (raw.builds[0] as Record<string, unknown>).repository;
+        delete (raw.builds[0] as Record<string, unknown>)['repository'];
         expect(() => create(raw, OsecResolveHashResponse)).toThrow();
     });
 

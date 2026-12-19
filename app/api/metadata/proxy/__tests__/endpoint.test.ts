@@ -1,17 +1,14 @@
-import { vi } from 'vitest';
+import { assert, vi } from 'vitest';
 
+import { stubFetch } from '@/app/__tests__/rpc-fetch';
 import { Logger } from '@/app/shared/lib/logger';
 import { getProxiedUri } from '@/app/shared/lib/metadata-proxy';
 
 import { STATUS_MESSAGES } from '../feature';
 import { GET } from '../route';
 
-const { dnsLookupMock, fetchMock } = vi.hoisted(() => ({
-    dnsLookupMock: vi.fn(),
-    fetchMock: vi.fn(),
-}));
-
-vi.stubGlobal('fetch', fetchMock);
+const { dnsLookupMock } = vi.hoisted(() => ({ dnsLookupMock: vi.fn() }));
+const { fetchMock } = stubFetch();
 
 vi.mock('dns', async () => {
     const originalDns = await vi.importActual('dns');
@@ -326,7 +323,9 @@ describe('Metadata Proxy Route', () => {
                 },
             });
 
-            const headers: Headers = fetchMock.mock.calls[0][1].headers;
+            const call = fetchMock.mock.calls[0];
+            assert.isDefined(call);
+            const headers: Headers = call[1].headers;
             expect(headers.has('content-type')).toBe(false);
             expect(headers.get('user-agent')).toBe('Solana Explorer');
         });
@@ -386,7 +385,11 @@ async function setup(uri: string, options: SetupOptions = {}) {
     const response = await GET(request);
 
     return {
-        fetchedUrl: () => fetchMock.mock.calls[0][0],
+        fetchedUrl: () => {
+            const call = fetchMock.mock.calls[0];
+            assert.isDefined(call);
+            return call[0];
+        },
         response,
     };
 }

@@ -3,8 +3,9 @@
 import { ErrorCard } from '@components/common/ErrorCard';
 import { LoadingCard } from '@components/common/LoadingCard';
 import { TokenInstructionType, Transfer, TransferChecked } from '@components/instruction/token/types';
-import { fetchTokenInfoFromApi, getTokenInfoSwrKey } from '@entities/token-info';
-import { type TransactionWithMeta } from '@entities/transaction-data';
+import { formatTokenAmount } from '@entities/token-amount';
+import { useTokenInfo } from '@entities/token-info';
+import type { TransactionWithMeta } from '@entities/transaction-data';
 import { getFailedSignatures } from '@features/transaction-history/lib/listed-signatures';
 import {
     useEnableTransactionFetches,
@@ -13,23 +14,21 @@ import {
     useRetryFailedTransactions,
 } from '@features/transaction-history/model/use-fetch-account-history';
 import { isTokenProgramData, useAccountHistory } from '@providers/accounts';
-import { toScaledUiAmountString, useScaledUiAmountMultiplier } from '@providers/accounts/tokens';
+import { getAmountMultiplier, useScaledUiAmountMultiplier } from '@providers/accounts/tokens';
 import { FetchStatus } from '@providers/cache';
 import { useCluster } from '@providers/cluster';
 import { address as toAddress } from '@solana/kit';
-import { ParsedInstruction, PartiallyDecodedInstruction, PublicKey } from '@solana/web3.js';
+import type { ParsedInstruction, PartiallyDecodedInstruction } from '@solana/web3.js';
 import { Cluster } from '@utils/cluster';
-import { normalizeTokenAmount } from '@utils/index';
 import { InstructionContainer } from '@utils/instruction';
-import React, { useMemo } from 'react';
+import React from 'react';
 import { create } from 'superstruct';
-import useSWR from 'swr';
 
 import { Logger } from '@/app/shared/lib/logger';
 
 import { getTransactionRows } from '../HistoryCardComponents';
 import { BaseTokenTransfersCard, type TokenTransferRowView } from './BaseTokenTransfersCard';
-import { extractMintDetails, MintDetails } from './common';
+import { extractMintDetails, type MintDetails } from './common';
 
 // A page of transactions must fit in the getTransaction budget of one rate limit window.
 const PAGE_SIZE = 10;
@@ -40,13 +39,8 @@ type IndexedTransfer = {
     transfer: Transfer | TransferChecked;
 };
 
-async function fetchTokenInfo([_, address, cluster, url]: ['get-token-info', string, Cluster, string]) {
-    return await fetchTokenInfoFromApi(new PublicKey(address), cluster, url);
-}
-
 export function TokenTransfersCard({ address }: { address: string }) {
-    const { cluster, url } = useCluster();
-    const pubkey = useMemo(() => new PublicKey(address), [address]);
+    const { cluster, genesisHash } = useCluster();
     const history = useAccountHistory(address);
     const fetchAccountHistory = useFetchAccountHistory(PAGE_SIZE);
     const fetchUnfetchedTransactions = useFetchUnfetchedTransactions();
@@ -54,8 +48,7 @@ export function TokenTransfersCard({ address }: { address: string }) {
     useEnableTransactionFetches(toAddress(address));
     const refresh = () => fetchAccountHistory(toAddress(address), true);
     const loadMore = () => fetchAccountHistory(toAddress(address));
-    const swrKey = useMemo(() => getTokenInfoSwrKey(address, cluster, url), [address, cluster, url]);
-    const { data: tokenInfo, isLoading: tokenInfoLoading } = useSWR(swrKey, fetchTokenInfo);
+    const { isLoading: tokenInfoLoading, tokenInfo } = useTokenInfo({ cluster, genesisHash, mint: address });
     const scaledUiAmountMultiplier = useScaledUiAmountMultiplier(address);
 
     const transactionRows = React.useMemo(() => {
@@ -88,7 +81,7 @@ export function TokenTransfersCard({ address }: { address: string }) {
             extractMintDetails(transactionWithMeta, mintMap);
 
             // Extract all transfers from transaction
-            let transfers: IndexedTransfer[] = [];
+            const transfers: IndexedTransfer[] = [];
             InstructionContainer.create(transactionWithMeta).instructions.forEach(({ instruction, inner }, index) => {
                 const transfer = getTransfer(instruction, cluster, signature);
                 if (transfer) {
@@ -109,52 +102,22 @@ export function TokenTransfersCard({ address }: { address: string }) {
                 });
             });
 
-            // Filter out transfers not belonging to this mint
-            transfers = transfers.filter(({ transfer }) => {
-                const sourceKey = transfer.source.toBase58();
-                const destinationKey = transfer.destination.toBase58();
-
-                if ('tokenAmount' in transfer && transfer.mint.equals(pubkey)) {
-                    return true;
-                } else if (mintMap.has(sourceKey) && mintMap.get(sourceKey)?.mint === address) {
-                    return true;
-                } else if (mintMap.has(destinationKey) && mintMap.get(destinationKey)?.mint === address) {
-                    return true;
-                }
-
-                return false;
-            });
-
             transfers.forEach(({ transfer, index, childIndex }) => {
+                const details = getTransferMintDetails(transfer, mintMap);
+                if (details?.mint !== address) return;
+
                 // `undefined` while the token info loads: the card holds the symbol's place until it arrives.
                 const units = tokenInfo?.symbol || (tokenInfoLoading ? undefined : 'Tokens');
-                let amountString = '';
-
-                if ('tokenAmount' in transfer) {
-                    amountString = transfer.tokenAmount.uiAmountString;
-                } else {
-                    let decimals = 0;
-
-                    if (tokenInfo?.decimals) {
-                        decimals = tokenInfo.decimals;
-                    } else if (mintMap.has(transfer.source.toBase58())) {
-                        decimals = mintMap.get(transfer.source.toBase58())?.decimals || 0;
-                    } else if (mintMap.has(transfer.destination.toBase58())) {
-                        decimals = mintMap.get(transfer.destination.toBase58())?.decimals || 0;
-                    }
-
-                    amountString = new Intl.NumberFormat('en-US', {
-                        maximumFractionDigits: decimals,
-                        minimumFractionDigits: decimals,
-                    }).format(normalizeTokenAmount(transfer.amount, decimals));
-                }
+                const multiplier = getAmountMultiplier(scaledUiAmountMultiplier);
+                const amount = 'tokenAmount' in transfer ? transfer.tokenAmount.amount : transfer.amount;
+                const rawAmount = { amount, decimals: details.decimals };
 
                 allTransfers.push({
-                    amount: toScaledUiAmountString(amountString, scaledUiAmountMultiplier),
+                    amount: formatTokenAmount({ ...rawAmount, multiplier }),
                     blockTime: blockTime || undefined,
                     destination: transfer.destination,
                     key: `${signature}:${index}:${childIndex ?? '-'}`,
-                    rawAmount: amountString,
+                    rawAmount,
                     scaledUiAmountMultiplier,
                     signature,
                     source: transfer.source,
@@ -165,7 +128,7 @@ export function TokenTransfersCard({ address }: { address: string }) {
         });
 
         return allTransfers;
-    }, [history, transactionRows, tokenInfo, pubkey, address, cluster, tokenInfoLoading, scaledUiAmountMultiplier]);
+    }, [history, transactionRows, tokenInfo, address, cluster, tokenInfoLoading, scaledUiAmountMultiplier]);
 
     if (!history) {
         return null;
@@ -199,6 +162,14 @@ export function TokenTransfersCard({ address }: { address: string }) {
             onRetry={() => retryFailedTransactions(toAddress(address))}
         />
     );
+}
+
+function getTransferMintDetails(
+    transfer: Transfer | TransferChecked,
+    mintMap: Map<string, MintDetails>,
+): MintDetails | undefined {
+    if ('tokenAmount' in transfer) return { decimals: transfer.tokenAmount.decimals, mint: transfer.mint.toBase58() };
+    return mintMap.get(transfer.source.toBase58()) ?? mintMap.get(transfer.destination.toBase58());
 }
 
 function getTransfer(

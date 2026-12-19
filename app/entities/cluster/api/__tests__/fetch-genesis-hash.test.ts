@@ -1,8 +1,6 @@
 import { createSolanaRpc } from '@solana/kit';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('@solana/kit', () => ({ createSolanaRpc: vi.fn() }));
-
 import { UPSTREAM_TIMEOUT_MS } from '@/app/shared/lib/timeouts';
 
 import { fetchGenesisHash } from '../fetch-genesis-hash';
@@ -25,6 +23,12 @@ describe('fetchGenesisHash', () => {
 
     it('should resolve the chain identity', async () => {
         await expect(fetchGenesisHash('https://api.mainnet-beta.solana.com')).resolves.toBe(GENESIS_HASH);
+    });
+
+    it('should reject a value that is not a base58 hash', async () => {
+        send.mockResolvedValue('genesis');
+
+        await expect(fetchGenesisHash('https://api.mainnet-beta.solana.com')).rejects.toThrow();
     });
 
     // The cluster status waits on this call, and every hook keyed on that status waits with it, so a node

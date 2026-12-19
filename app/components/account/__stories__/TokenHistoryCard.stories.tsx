@@ -10,11 +10,11 @@ import {
     DispatchContext as ParsedDetailsDispatch,
     StateContext as ParsedDetailsStateCtx,
 } from '@providers/transactions/parsed';
-import { ConfirmedSignatureInfo, PublicKey } from '@solana/web3.js';
+import { type ConfirmedSignatureInfo, PublicKey } from '@solana/web3.js';
 import { MockAccountsProvider } from '@storybook-config/__mocks__/MockAccountsProvider';
 import { MockClusterProvider as ClusterProvider } from '@storybook-config/__mocks__/MockClusterProvider';
 import { MockHistoryProvider } from '@storybook-config/__mocks__/MockHistoryProvider';
-import { createNextjsParameters, nextjsParameters, withTokenInfoBatch } from '@storybook-config/decorators';
+import { createNextjsParameters } from '@storybook-config/decorators';
 import type { Decorator, Meta, StoryObj } from '@storybook-config/types';
 import React from 'react';
 import { expect, userEvent, within } from 'storybook/test';
@@ -41,7 +41,7 @@ function token(pubkey: string, mint: string): TokenInfoWithPubkey {
             mint: new PublicKey(mint),
             owner: PublicKey.default,
             state: 'initialized',
-            tokenAmount: { amount: '0', decimals: 6, uiAmountString: '0' },
+            tokenAmount: { amount: 0n, decimals: 6, uiAmountString: '0' },
         },
         pubkey: new PublicKey(pubkey),
     };
@@ -85,14 +85,14 @@ const SIGS_B = [
 // Wires every provider TokenHistoryCard reads: cluster, accounts, owned-tokens (from `parameters.tokens`),
 // seeded account-history cache (`parameters.history`), and an empty parsed-details cache.
 const withCard: Decorator = (Story, ctx) => {
-    const tokens: TokenInfoWithPubkey[] = ctx.parameters.tokens ?? [token(TOKEN_ACC_A, USDC)];
+    const tokens: TokenInfoWithPubkey[] = ctx.parameters['tokens'] ?? [token(TOKEN_ACC_A, USDC)];
     const emptyParsedDetails: ParsedDetailsState = { entries: {}, url: RPC };
     return (
         <ClusterProvider>
             <MockAccountsProvider>
                 <TokensStateCtx.Provider value={ownedTokensState(tokens)}>
                     <TokensDispatch.Provider value={noop}>
-                        <MockHistoryProvider history={ctx.parameters.history}>
+                        <MockHistoryProvider history={ctx.parameters['history']}>
                             <ParsedDetailsStateCtx.Provider value={emptyParsedDetails}>
                                 <ParsedDetailsDispatch.Provider value={noop}>
                                     <Story />
@@ -116,8 +116,7 @@ async function loadHistory(canvasElement: HTMLElement) {
 
 const meta = {
     component: TokenHistoryCard,
-    decorators: [withCard, withTokenInfoBatch],
-    parameters: nextjsParameters,
+    decorators: [withCard],
     tags: ['autodocs', 'test'],
     title: 'Components/Account/TokenHistoryCard',
 } satisfies Meta<typeof TokenHistoryCard>;

@@ -1,23 +1,18 @@
 import 'client-only';
 
-import { type LogRow, toInstructionLogRows } from '@entities/program-logs';
-import { useCluster } from '@providers/cluster';
-import { useMemo } from 'react';
+import type { LogRow } from '@entities/program-logs';
+import { useInstructionLogRows } from '@entities/program-logs/client';
+import type { NamedInstruction } from '@entities/transaction-data';
 
 import type { SimulationResult } from '../lib/simulate-transaction';
-import type { SimulationInstructionNames } from './use-simulation-instruction-names';
 
 export function useSimulationLogRows(
     result: SimulationResult | undefined,
-    { instructions, unresolvable }: SimulationInstructionNames,
+    instructions: readonly NamedInstruction[],
 ): LogRow[] | undefined {
-    const { cluster } = useCluster();
     const logs = result?.logs;
     const error = result?.instructionError;
+    const hasRows = logs !== undefined && (logs.invocations.length > 0 || error !== undefined);
 
-    return useMemo(() => {
-        if (!logs || (logs.invocations.length === 0 && !error)) return undefined;
-
-        return toInstructionLogRows({ cluster, error, instructions: unresolvable ? undefined : instructions, logs });
-    }, [cluster, error, instructions, logs, unresolvable]);
+    return useInstructionLogRows({ error, instructions, logs: hasRows ? logs : undefined });
 }

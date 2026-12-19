@@ -6,12 +6,14 @@ import {
     SolanaError,
     TRANSACTION_CONFIG_COMPUTE_UNIT_LIMIT_BIT_MASK,
 } from '@solana/kit';
-import { describe, expect, it } from 'vitest';
+import { assert, describe, expect, it } from 'vitest';
 
 import { gen } from '../../__tests__/gen.js';
 import {
     InvalidTransactionConfigError,
     MalformedTransactionError,
+    MissingLoadedAddressesError,
+    MissingTransactionConfigError,
     UnsupportedTransactionVersionError,
 } from '../errors.js';
 import {
@@ -22,16 +24,23 @@ import {
     getAddressTableLookups,
     hasUnmatchedLookupTables,
     isRpcParsedInstruction,
+    readAddressTableLookups,
 } from '../parse.js';
+import { SIGNATURE_SCHEME } from '../constants.js';
 import type { RpcTransactionResponse } from '../types.js';
 import {
     base64WireResponse,
     compiledWithDuplicateFeePayer,
+    ED25519_SIGNATURE,
     INSTRUCTION_DATA,
     jsonParsedResponse,
     jsonResponse,
     legacyTransaction,
     legacyTransactionWithHeader,
+    ML_DSA_44_SIGNATURE,
+    mlDsa44Entry,
+    mlDsa44EntryBase58,
+    REFERENCE_V2_TRANSACTION_ID,
     transactionWithInstructions,
     transactionWithSigners,
     unsignedWireResponse,
@@ -41,6 +50,7 @@ import {
     v1CompiledWithConfig,
     v1MessageBytesWithHalfSetPriorityFeeMask,
     v1Transaction,
+    v2WireBytes,
     wireBytes,
     wireResponse,
 } from './fixtures.js';
@@ -61,7 +71,10 @@ describe('fromCompiledMessage', () => {
     it('should return the signatures from options', () => {
         const signatures = [gen.signature(1), undefined];
 
-        expect(fromCompiledMessage(v1Transaction.compiled(), { signatures }).signatures).toEqual(signatures);
+        expect(fromCompiledMessage(v1Transaction.compiled(), { signatures }).signatures).toEqual([
+            { scheme: SIGNATURE_SCHEME.ed25519, signature: gen.signature(1) },
+            undefined,
+        ]);
     });
 
     it.each(INVALID_SIGNATURES)('should reject a %s signature from options', (_label, value) => {
@@ -72,7 +85,7 @@ describe('fromCompiledMessage', () => {
         const transaction = fromCompiledMessage(v1Transaction.compiled());
 
         expect(transaction.instructions).toHaveLength(1);
-        expect(transaction.instructions[0].programAddress).toBe(v1Transaction.compiled().staticAccounts[1]);
+        expect(transaction.instructions[0]?.programAddress).toBe(v1Transaction.compiled().staticAccounts[1]);
         expect(transaction.instructions[0]).toHaveProperty(
             'accounts.0.address',
             v1Transaction.compiled().staticAccounts[0],
@@ -156,6 +169,25 @@ describe('fromCompiledMessage', () => {
 
     it('should return no address table lookups when a v0 message lists no tables', () => {
         expect(getAddressTableLookups(fromCompiledMessage(v0Transaction.compiled()))).toEqual([]);
+    });
+
+    it.each([
+        ['legacy', legacyTransaction],
+        ['v1', v1Transaction],
+    ] as const)('should read no address table lookups from a %s compiled message', (_label, fixture) => {
+        expect(readAddressTableLookups(fixture.compiled())).toEqual([]);
+    });
+
+    it('should read no address table lookups from a v0 compiled message that lists no tables', () => {
+        expect(readAddressTableLookups(v0Transaction.compiled())).toEqual([]);
+    });
+
+    it('should read the lookup tables of a v0 compiled message before its loaded addresses are known', () => {
+        const { compiled, lookupTableAddress } = v0CompiledWithLookupTable();
+
+        expect(readAddressTableLookups(compiled)).toEqual([
+            { accountKey: lookupTableAddress, readonlyIndexes: [], writableIndexes: [0] },
+        ]);
     });
 
     it('should resolve a loaded address when the caller passes it as a plain string', () => {
@@ -317,7 +349,9 @@ describe('fromRpcTransaction', () => {
     });
 
     it('should return the signatures from wire tx', () => {
-        expect(fromRpcTransaction(wireResponse(1)).signatures).toEqual([gen.signature(1)]);
+        expect(fromRpcTransaction(wireResponse(1)).signatures).toEqual([
+            { scheme: SIGNATURE_SCHEME.ed25519, signature: gen.signature(1) },
+        ]);
     });
 
     it('should return undefined for an unsigned signer slot', () => {
@@ -351,7 +385,7 @@ describe('fromRpcTransaction', () => {
 
     it('should reject a wire response that reports an unknown version', () => {
         expect(() =>
-            fromRpcTransaction({ ...wireResponse(1), version: 2 } as unknown as RpcTransactionResponse),
+            fromRpcTransaction({ ...wireResponse(1), version: 3 } as unknown as RpcTransactionResponse),
         ).toThrow(UnsupportedTransactionVersionError);
     });
 
@@ -370,17 +404,38 @@ describe('fromRpcTransaction', () => {
     it.each([
         ['json', jsonResponse],
         ['jsonParsed', jsonParsedResponse],
-    ] as const)('should read an empty config from a v1 %s response that sends none', (_label, makeResponse) => {
+    ] as const)('should read an empty config from a v1 %s response that declares no limits', (_label, makeResponse) => {
         expect(fromRpcTransaction(makeResponse(1))).toHaveProperty('config', {});
     });
+
+    it.each([
+        ['json', jsonResponse],
+        ['jsonParsed', jsonParsedResponse],
+    ] as const)('should reject a v1 %s response without a transaction config', (_label, makeResponse) => {
+        const response = makeResponse(1);
+        delete response.transaction.message.transactionConfig;
+
+        expect(() => fromRpcTransaction(response)).toThrow(MissingTransactionConfigError);
+    });
+
+    it.each([
+        ['json', jsonResponse],
+        ['jsonParsed', jsonParsedResponse],
+    ] as const)(
+        'should accept a %s response without a transaction config for legacy and v0',
+        (_label, makeResponse) => {
+            expect(fromRpcTransaction(makeResponse('legacy')).version).toBe('legacy');
+            expect(fromRpcTransaction(makeResponse(0)).version).toBe(0);
+        },
+    );
 
     it('should reject a wire response whose bigint version disagrees with its bytes', () => {
         expect(() => fromRpcTransaction({ ...wireResponse(1), version: 0n })).toThrow('version mismatch');
     });
 
     it('should reject an unsupported bigint version', () => {
-        expect(() => fromRpcTransaction({ ...jsonResponse(1), version: 2n })).toThrow(
-            'Unsupported transaction version: 2',
+        expect(() => fromRpcTransaction({ ...jsonResponse(1), version: 3n })).toThrow(
+            'Unsupported transaction version: 3',
         );
     });
 
@@ -416,19 +471,43 @@ describe('fromRpcTransaction', () => {
 
     it('should reject v1 wire bytes of an unknown version', () => {
         const bytes = wireBytes(1);
-        bytes[0] = 0x82;
+        bytes[0] = 0x83;
 
         expect(() => fromRpcTransaction(base64WireResponse(bytes))).toThrow(UnsupportedTransactionVersionError);
-        expect(() => fromRpcTransaction(base64WireResponse(bytes))).toThrow('Unsupported transaction version: 2');
+        expect(() => fromRpcTransaction(base64WireResponse(bytes))).toThrow('Unsupported transaction version: 3');
     });
 
     it('should reject v0 wire bytes whose message is of an unknown version', () => {
         const bytes = wireBytes(0);
         const messageStart = 1 + 64;
-        bytes[messageStart] = 0x82;
+        bytes[messageStart] = 0x83;
 
         expect(() => fromRpcTransaction(base64WireResponse(bytes))).toThrow(UnsupportedTransactionVersionError);
-        expect(() => fromRpcTransaction(base64WireResponse(bytes))).toThrow('Unsupported transaction version: 2');
+        expect(() => fromRpcTransaction(base64WireResponse(bytes))).toThrow('Unsupported transaction version: 3');
+    });
+
+    it('should parse a v2 wire response with version 2, its config and typed signatures', () => {
+        const transaction = fromRpcTransaction({ ...base64WireResponse(v2WireBytes()), version: 2 });
+
+        expect(transaction).toMatchObject({
+            config: { computeUnitLimit: 10_000 },
+            signatures: [ED25519_SIGNATURE],
+            transactionId: REFERENCE_V2_TRANSACTION_ID,
+            version: 2,
+        });
+        expect(transaction.instructions).toHaveLength(1);
+    });
+
+    it('should parse an ML-DSA-44 signer from v2 wire bytes', () => {
+        const transaction = fromRpcTransaction(base64WireResponse(v2WireBytes([mlDsa44Entry()])));
+
+        expect(transaction.signatures).toEqual([ML_DSA_44_SIGNATURE]);
+    });
+
+    it('should reject a wire response that reports version 1 for v2 bytes', () => {
+        expect(() => fromRpcTransaction({ ...base64WireResponse(v2WireBytes()), version: 1 })).toThrow(
+            'Transaction version mismatch: the response reports 1, the bytes encode 2.',
+        );
     });
 
     it('should resolve the loaded addresses from wire response meta', () => {
@@ -520,7 +599,7 @@ describe('fromRpcTransaction', () => {
             { accountKey: gen.address(9), readonlyIndexes: [], writableIndexes: [3] },
         ];
 
-        expect(() => fromRpcTransaction(response)).toThrow('Missing loadedAddresses');
+        expect(() => fromRpcTransaction(response)).toThrow(MissingLoadedAddressesError);
     });
     it('should leave lookups unreported when a v0 JSON response omits them', () => {
         const transaction = fromRpcTransaction(jsonResponse(0));
@@ -554,6 +633,7 @@ describe('fromRpcTransaction', () => {
     it('should reject a JSON response with an invalid account key', () => {
         const response = jsonResponse(0);
         const [, program] = response.transaction.message.accountKeys;
+        assert.isDefined(program);
         response.transaction.message.accountKeys = ['not-an-address', program];
 
         expect(() => fromRpcTransaction(response)).toThrow('Expected base58-encoded address string');
@@ -596,7 +676,9 @@ describe('fromRpcTransaction', () => {
 
     it('should carry only the RPC decode when a jsonParsed instruction has no data', () => {
         const response = jsonParsedResponse(1);
-        const programId = response.transaction.message.accountKeys[1].pubkey;
+        const [, programKey] = response.transaction.message.accountKeys;
+        assert.isDefined(programKey);
+        const programId = programKey.pubkey;
         response.transaction.message.instructions = [{ parsed: { type: 'transfer' }, program: 'system', programId }];
 
         const transaction = fromRpcTransaction(response);
@@ -607,7 +689,9 @@ describe('fromRpcTransaction', () => {
     it('should resolve a jsonParsed instruction account against a lookup-table-sourced key', () => {
         const response = jsonParsedResponse(0);
         const lookupAddress = gen.address(8);
-        const program = response.transaction.message.accountKeys[1].pubkey;
+        const [, programKey] = response.transaction.message.accountKeys;
+        assert.isDefined(programKey);
+        const program = programKey.pubkey;
 
         response.transaction.message.accountKeys = [
             ...response.transaction.message.accountKeys,
@@ -622,9 +706,26 @@ describe('fromRpcTransaction', () => {
         });
     });
 
+    it('should leave the lookup table address unset on a lookup-table-sourced jsonParsed account', () => {
+        const response = jsonParsedResponse(0);
+        const lookupAddress = gen.address(8);
+        response.transaction.message.accountKeys = [
+            ...response.transaction.message.accountKeys,
+            { pubkey: lookupAddress, signer: false, source: 'lookupTable', writable: true },
+        ];
+
+        const account = fromRpcTransaction(response).accounts.find(({ address }) => address === lookupAddress);
+
+        assert.isDefined(account);
+        expect(account.source).toBe('lookupTable');
+        expect(account.lookupTableAddress).toBeUndefined();
+    });
+
     it('should reject a jsonParsed instruction account missing from accountKeys', () => {
         const response = jsonParsedResponse(1);
-        const program = response.transaction.message.accountKeys[1].pubkey;
+        const [, programKey] = response.transaction.message.accountKeys;
+        assert.isDefined(programKey);
+        const program = programKey.pubkey;
         response.transaction.message.instructions = [{ accounts: [gen.address(11)], data: '2Jq', programId: program }];
 
         expect(() => fromRpcTransaction(response)).toThrow('not in the resolved account list');
@@ -669,8 +770,43 @@ describe('fromRpcTransaction', () => {
 
     it('should reject an unknown version', () => {
         expect(() =>
-            fromRpcTransaction({ ...jsonResponse(1), version: 2 } as unknown as RpcTransactionResponse),
+            fromRpcTransaction({ ...jsonResponse(1), version: 3 } as unknown as RpcTransactionResponse),
         ).toThrow(UnsupportedTransactionVersionError);
+    });
+
+    it('should parse a v2 json response as version 2 with the instructions of its v1 message', () => {
+        const transaction = fromRpcTransaction(jsonResponse(2));
+
+        expect(transaction).toMatchObject({ config: {}, version: 2 });
+        expect(transaction.instructions).toEqual(fromRpcTransaction(jsonResponse(1)).instructions);
+    });
+
+    it('should parse a v2 jsonParsed response as version 2', () => {
+        const transaction = fromRpcTransaction(jsonParsedResponse(2));
+
+        expect(transaction).toMatchObject({ config: {}, version: 2 });
+        expect(transaction.instructions).toEqual(fromRpcTransaction(jsonParsedResponse(1)).instructions);
+    });
+
+    it.each([
+        ['json', jsonResponse],
+        ['jsonParsed', jsonParsedResponse],
+    ] as const)('should reject a v2 %s response without a transaction config', (_label, makeResponse) => {
+        const response = makeResponse(2);
+        delete response.transaction.message.transactionConfig;
+
+        expect(() => fromRpcTransaction(response)).toThrow('omits the v2 message config');
+    });
+
+    it('should leave the transaction ID unset for a v2 json response', () => {
+        expect(fromRpcTransaction(jsonResponse(2))).not.toHaveProperty('transactionId');
+    });
+
+    it('should parse an ML-DSA-44 signer from a v2 json response', () => {
+        const response = jsonResponse(2);
+        response.transaction.signatures = [mlDsa44EntryBase58()];
+
+        expect(fromRpcTransaction(response).signatures).toEqual([ML_DSA_44_SIGNATURE]);
     });
 
     it('should reject a header when the signer count exceeds the account list', () => {

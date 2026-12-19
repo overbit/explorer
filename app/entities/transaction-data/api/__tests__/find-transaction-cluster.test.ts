@@ -1,4 +1,5 @@
 import { gen } from '@__fixtures__/gen';
+import { V2_INDEX_KEY, V2_TRANSACTION_ID } from '@entities/transaction-data/__fixtures__/wire-transactions';
 import { createSolanaRpc } from '@solana/kit';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -9,13 +10,7 @@ import { findTransactionCluster } from '../find-transaction-cluster';
 const mockSend = vi.fn();
 const mockGetSignatureStatuses = vi.fn(() => ({ send: mockSend }));
 
-vi.mock('@solana/kit', async () => {
-    const actual = await vi.importActual<typeof import('@solana/kit')>('@solana/kit');
-    return {
-        ...actual,
-        createSolanaRpc: vi.fn(() => ({ getSignatureStatuses: mockGetSignatureStatuses })),
-    };
-});
+vi.mocked(createSolanaRpc).mockImplementation(() => ({ getSignatureStatuses: mockGetSignatureStatuses }) as never);
 
 const SIGNATURE = gen.signature(1);
 
@@ -53,6 +48,14 @@ describe('findTransactionCluster', () => {
                 serverClusterUrl(Cluster.Devnet),
                 serverClusterUrl(Cluster.Mainnet),
             ]);
+        });
+
+        it('should probe with the index key of a v2 transaction ID', async () => {
+            await findTransactionCluster([Cluster.Mainnet], V2_TRANSACTION_ID);
+
+            expect(mockGetSignatureStatuses).toHaveBeenCalledWith([V2_INDEX_KEY], {
+                searchTransactionHistory: true,
+            });
         });
 
         it('should search transaction history, so an older signature is still found', async () => {

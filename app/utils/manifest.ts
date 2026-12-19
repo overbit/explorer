@@ -42,13 +42,13 @@ export type ManifestInstructionAccount = {
 type FieldType = 'bool' | 'bytes' | 'coptionU32' | 'enum' | 'i8' | 'publicKey' | 'u8' | 'u16' | 'u32' | 'u64' | 'u128';
 
 type FieldDescriptor = Readonly<{
-    label?: string;
+    label?: string | undefined;
     name: string;
     type: FieldType;
 }>;
 
 type SkipDescriptor = Readonly<{
-    name?: string;
+    name?: string | undefined;
     skip: number;
     type: 'skip';
 }>;
@@ -66,7 +66,7 @@ type AccountLayout = Readonly<{
 
 type InstructionLayout = Readonly<{
     accounts: readonly string[];
-    decodeArgs?: (reader: Reader) => ManifestDecodedField[];
+    decodeArgs?: ((reader: Reader) => ManifestDecodedField[]) | undefined;
     instructionDiscriminator: number;
     instructionName: string;
     title: string;
@@ -607,6 +607,7 @@ function decodeInstruction(
     if (data.length < 1) return;
 
     const instructionDiscriminator = data[0];
+    if (instructionDiscriminator === undefined) return;
     const layout = layoutsByDiscriminator.get(instructionDiscriminator);
     if (!layout) return;
 
@@ -769,8 +770,8 @@ function titleCase(value: string): string {
     let result = '';
 
     for (let i = 0; i < source.length; i++) {
-        const char = source[i];
-        const previous = source[i - 1];
+        const char = source.charAt(i);
+        const previous = source.charAt(i - 1);
         if (i > 0 && previous !== ' ' && isLowercaseOrDigit(previous) && isUppercase(char)) {
             result += ' ';
         }

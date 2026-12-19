@@ -41,7 +41,6 @@ describe('TxInstructionSurface', () => {
     it.each([
         ['before a fetch', undefined],
         ['while a fetch runs', { status: FetchStatus.Fetching }],
-        ['after a failed fetch', { status: FetchStatus.FetchFailed }],
     ])('should offer a fetch of the signature %s', (_, details) => {
         rawDetails = details;
 
@@ -52,16 +51,34 @@ describe('TxInstructionSurface', () => {
         expect(fetchRaw).toHaveBeenCalledWith(SIGNATURE);
     });
 
+    it('should offer a retry of the signature after a failed fetch', () => {
+        rawDetails = { status: FetchStatus.FetchFailed };
+
+        const rawInstructions = readRawInstructions();
+        invariant(rawInstructions?.status === 'failed', 'the surface reports the failed fetch');
+        rawInstructions.fetch();
+
+        expect(fetchRaw).toHaveBeenCalledWith(SIGNATURE);
+    });
+
     it('should hold the fetched instructions', () => {
         rawDetails = { data: { raw: { transaction: { instructions: [WIRE_IX] } } }, status: FetchStatus.Fetched };
 
-        expect(readRawInstructions()).toEqual({ instructions: [WIRE_IX], status: 'fetched' });
+        expect(readRawInstructions()).toEqual({
+            innerInstructions: new Map(),
+            instructions: [WIRE_IX],
+            status: 'fetched',
+        });
     });
 
-    it('should hold no instructions for a fetched transaction that cannot be decompiled', () => {
-        rawDetails = { data: { raw: { transaction: undefined } }, status: FetchStatus.Fetched };
+    it('should hold no instructions when the RPC returned no transaction', () => {
+        rawDetails = { data: { raw: null }, status: FetchStatus.Fetched };
 
-        expect(readRawInstructions()).toEqual({ instructions: undefined, status: 'fetched' });
+        expect(readRawInstructions()).toEqual({
+            innerInstructions: undefined,
+            instructions: undefined,
+            status: 'fetched',
+        });
     });
 
     it('should throw outside an instruction surface', () => {

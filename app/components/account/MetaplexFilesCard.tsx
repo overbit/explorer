@@ -1,6 +1,6 @@
 import { ErrorCard } from '@components/common/ErrorCard';
 import { LoadingCard } from '@components/common/LoadingCard';
-import { Account, isTokenProgramData } from '@providers/accounts';
+import { type Account, isTokenProgramData } from '@providers/accounts';
 import React from 'react';
 
 import { ExternalLink } from '@/app/components/shared/ui/external-link';
@@ -16,7 +16,7 @@ interface File {
     cdn?: boolean;
 }
 
-export function MetaplexFilesCard({ account, onNotFound }: { account?: Account; onNotFound: () => never }) {
+export function MetaplexFilesCard({ account, onNotFound }: { account?: Account | undefined; onNotFound: () => never }) {
     const { url } = useCluster();
     const compressedNft = useCompressedNft({ address: account?.pubkey.toString() ?? '', url });
 
@@ -111,7 +111,7 @@ function NormalMetaplexFilesCard({ metadataUri }: { metadataUri: string }) {
 }
 
 function getObjectProperty(value: unknown, key: string): unknown {
-    if (typeof value === 'object' && value) {
+    if (typeof value === 'object' && value && Object.hasOwn(value, key)) {
         return Reflect.get(value, key);
     }
 
@@ -123,5 +123,10 @@ function isFileEntry(value: unknown): value is File {
         return false;
     }
 
-    return typeof Reflect.get(value, 'uri') === 'string' && typeof Reflect.get(value, 'type') === 'string';
+    return (
+        Object.hasOwn(value, 'uri') &&
+        Object.hasOwn(value, 'type') &&
+        typeof Reflect.get(value, 'uri') === 'string' &&
+        typeof Reflect.get(value, 'type') === 'string'
+    );
 }

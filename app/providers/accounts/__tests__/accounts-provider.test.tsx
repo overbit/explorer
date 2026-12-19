@@ -3,7 +3,7 @@ import { PublicKey } from '@solana/web3.js';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { Cluster, clusterSelection, clusterUrl } from '@utils/cluster';
 import React from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, assert, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { rpcStub } from '@/app/__tests__/mock-rpc';
 import { Logger } from '@/app/shared/lib/logger';
@@ -25,10 +25,7 @@ vi.mock('../../cluster', async importOriginal => {
     return { ...actual, useCluster: useClusterMock };
 });
 
-vi.mock('@entities/cluster', async importOriginal => {
-    const actual = await importOriginal<typeof import('@entities/cluster')>();
-    return { ...actual, getRpc };
-});
+vi.mock('@/app/entities/cluster/api/get-rpc', () => ({ getRpc }));
 
 vi.mock('@entities/nft', async importOriginal => {
     const actual = await importOriginal<typeof import('@entities/nft')>();
@@ -186,7 +183,9 @@ describe('AccountsProvider: fetch and mount', () => {
 
         expect(getRpc).toHaveBeenCalledWith(DEVNET_ENDPOINT);
         expect(getMultipleAccounts).toHaveBeenCalledTimes(1);
-        const [addresses, config] = getMultipleAccounts.mock.calls[0];
+        const call = getMultipleAccounts.mock.calls[0];
+        assert.isDefined(call);
+        const [addresses, config] = call;
         expect(addresses).toEqual([TEST_PUBKEY.toBase58()]);
         // 'skip' mode must never download account data.
         expect(config).toEqual({ commitment: 'confirmed', dataSlice: { length: 0, offset: 0 }, encoding: 'base64' });
@@ -272,6 +271,41 @@ describe('AccountsProvider: fetch and mount', () => {
 
         expect(entry?.status).toBe(FetchStatus.Fetching);
         expect(entry?.data?.lamports).toBe(5);
+    });
+
+    it('should keep every digit of a transfer fee amount in parsed data', async () => {
+        const U64_MAX = 18446744073709551615n;
+        const transferFeeConfig = { newerTransferFee: { maximumFee: U64_MAX }, withheldAmount: U64_MAX };
+        getMultipleAccounts.mockResolvedValueOnce({
+            value: [
+                {
+                    data: {
+                        parsed: {
+                            info: { extensions: [{ extension: 'transferFeeConfig', state: transferFeeConfig }] },
+                            type: 'mint',
+                        },
+                        program: 'spl-token-2022',
+                        space: 82n,
+                    },
+                    executable: false,
+                    lamports: 1_461_600n,
+                    owner: 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb',
+                    space: 82n,
+                },
+            ],
+        });
+        const FetchParsed = fetchOnMount([TEST_PUBKEY], 'parsed');
+        renderProvider(
+            <>
+                <FetchParsed />
+                <CaptureEntry />
+            </>,
+        );
+        await flushDebounce();
+
+        expect(entry?.data?.data.parsed).toMatchObject({
+            parsed: { info: { extensions: [{ state: transferFeeConfig }] } },
+        });
     });
 });
 

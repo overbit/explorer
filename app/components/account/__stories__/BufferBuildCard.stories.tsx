@@ -1,4 +1,4 @@
-import { nextjsParameters, withClusterAndAccounts, withTokenInfoBatch } from '@storybook-config/decorators';
+import { withClusterAndAccounts } from '@storybook-config/decorators';
 import type { Meta, StoryObj } from '@storybook-config/types';
 
 import type { OsecBuild } from '@/app/utils/verified-builds';
@@ -41,8 +41,7 @@ const UNTRUSTED_BUILD: OsecBuild = {
 
 const meta = {
     component: BaseBufferBuildCard,
-    decorators: [withClusterAndAccounts, withTokenInfoBatch],
-    parameters: nextjsParameters,
+    decorators: [withClusterAndAccounts],
     tags: ['autodocs', 'test'],
     title: 'Components/Account/BufferBuildCard',
 } satisfies Meta<typeof BaseBufferBuildCard>;

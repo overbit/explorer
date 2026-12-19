@@ -1,6 +1,7 @@
-import { PublicKey, SystemProgram } from '@solana/web3.js';
-import { ASSOCIATED_TOKEN_PROGRAM_ADDRESS } from '@solana-program/token';
-import { describe, expect, it } from 'vitest';
+import { address } from '@solana/kit';
+import { SYSTEM_PROGRAM_ADDRESS } from '@solana-program/system';
+import { ASSOCIATED_TOKEN_PROGRAM_ADDRESS, TOKEN_PROGRAM_ADDRESS } from '@solana-program/token';
+import { assert, describe, expect, it } from 'vitest';
 
 import {
     devnetMultiSolMemoTx,
@@ -26,19 +27,20 @@ describe('transfer-instruction entity against surfpool multi-transfer tx', () =>
         expect(found).toHaveLength(4);
         for (const { instruction } of found) {
             expect(instruction.parsed.type).toBe('transferChecked');
-            expect(instruction.program).toBe('spl-token');
+            expect(instruction.programAddress).toBe(TOKEN_PROGRAM_ADDRESS);
         }
     });
 
     it('should expose mint, source, destination, and tokenAmount on each recognized transfer', () => {
         const [first] = collectTransferInstructions(surfpoolMultiTransferTx, isTokenTransferInstruction);
+        assert.isDefined(first);
 
-        expect(first.instruction.parsed.info).toMatchObject({
+        expect(first?.instruction.parsed.info).toMatchObject({
             authority: 'At4u6xXnARsRow7EzozCZ8iesMSs5zZy6tKXVs6JSw2b',
             mint: 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
         });
         if (first.instruction.parsed.type !== 'transferChecked') throw new Error('expected transferChecked');
-        expect(first.instruction.parsed.info.tokenAmount?.decimals).toBe(6);
+        expect(first?.instruction.parsed.info.tokenAmount?.decimals).toBe(6);
     });
 
     it('should find no SOL transfers in this tx (no System Program transfer instructions)', () => {
@@ -47,9 +49,11 @@ describe('transfer-instruction entity against surfpool multi-transfer tx', () =>
     });
 
     it('should reject the closeAccount inner instruction even though it shares the token program id', () => {
-        const innerGroup = surfpoolMultiTransferTx.meta?.innerInstructions?.[0];
+        const innerGroup = surfpoolMultiTransferTx.innerInstructions[0];
         if (!innerGroup) throw new Error('expected at least one inner instruction group');
-        const closeAccount = innerGroup.instructions.find(ix => 'parsed' in ix && ix.parsed?.type === 'closeAccount');
+        const closeAccount = innerGroup.instructions.find(
+            ix => 'parsed' in ix && (ix.parsed as { type?: unknown }).type === 'closeAccount',
+        );
         expect(closeAccount).toBeDefined();
         if (closeAccount) {
             expect(isTokenTransferInstruction(closeAccount)).toBe(false);
@@ -57,7 +61,7 @@ describe('transfer-instruction entity against surfpool multi-transfer tx', () =>
     });
 
     it('should reject top-level wrapper instructions (custom program, not SPL/System)', () => {
-        const topLevel = surfpoolMultiTransferTx.transaction.message.instructions;
+        const topLevel = surfpoolMultiTransferTx.instructions;
         for (const ix of topLevel) {
             expect(isTokenTransferInstruction(ix)).toBe(false);
             expect(isSolTransferInstruction(ix)).toBe(false);
@@ -71,7 +75,7 @@ describe('transfer-instruction entity against real-world fixtures', () => {
         const token = collectTransferInstructions(mainnetSingleSolTx, isTokenTransferInstruction);
         expect(sol).toHaveLength(1);
         expect(token).toHaveLength(0);
-        expect(sol[0].instruction.parsed.info.lamports).toBe(24922118);
+        expect(sol[0]?.instruction.parsed.info.lamports).toBe(24922118);
     });
 
     it('should recognize exactly one token transfer in a single-USDC mainnet tx', () => {
@@ -79,13 +83,13 @@ describe('transfer-instruction entity against real-world fixtures', () => {
         const token = collectTransferInstructions(mainnetSingleUsdcTx, isTokenTransferInstruction);
         expect(sol).toHaveLength(0);
         expect(token).toHaveLength(1);
-        expect(token[0].instruction.parsed.type).toBe('transferChecked');
+        expect(token[0]?.instruction.parsed.type).toBe('transferChecked');
     });
 
     it('should recognize one SOL transfer in a devnet single-transfer-with-memo tx (memo program not a transfer)', () => {
         const sol = collectTransferInstructions(devnetSingleSolMemoTx, isSolTransferInstruction);
         expect(sol).toHaveLength(1);
-        expect(sol[0].instruction.parsed.info.lamports).toBe(100000000);
+        expect(sol[0]?.instruction.parsed.info.lamports).toBe(100000000);
     });
 
     it('should recognize two SOL transfers in a mainnet multi-SOL tx with system/ComputeBudget noise', () => {
@@ -103,10 +107,11 @@ describe('transfer-instruction entity against real-world fixtures', () => {
     it('should recognize transferWithSeed as a SOL transfer instruction on a devnet tx', () => {
         const sol = collectTransferInstructions(devnetTransferWithSeedTx, isSolTransferInstruction);
         expect(sol).toHaveLength(1);
-        expect(sol[0].instruction.parsed.type).toBe('transferWithSeed');
-        expect(sol[0].instruction.parsed.info.lamports).toBe(50000000);
+        expect(sol[0]?.instruction.parsed.type).toBe('transferWithSeed');
+        expect(sol[0]?.instruction.parsed.info.lamports).toBe(50000000);
+        assert.isDefined(sol[0]);
         if (sol[0].instruction.parsed.type === 'transferWithSeed') {
-            expect(sol[0].instruction.parsed.info.sourceSeed).toBe('tws-fixture');
+            expect(sol[0]?.instruction.parsed.info.sourceSeed).toBe('tws-fixture');
         }
     });
 });
@@ -115,7 +120,8 @@ describe('collectTransferInstructions location metadata', () => {
     it('should report a top-level match with the parent index and an undefined innerIndex', () => {
         const sol = collectTransferInstructions(mainnetSingleSolTx, isSolTransferInstruction);
         expect(sol).toHaveLength(1);
-        expect(sol[0].topLevelIndex).toBe(0);
+        expect(sol[0]?.topLevelIndex).toBe(0);
+        assert.isDefined(sol[0]);
         expect(sol[0].innerIndex).toBeUndefined();
     });
 
@@ -144,15 +150,15 @@ describe('collectTransferInstructions location metadata', () => {
 
 describe('isRentFundingProgram', () => {
     it('should recognize the Associated Token Account program', () => {
-        expect(isRentFundingProgram(new PublicKey(ASSOCIATED_TOKEN_PROGRAM_ADDRESS))).toBe(true);
+        expect(isRentFundingProgram(ASSOCIATED_TOKEN_PROGRAM_ADDRESS)).toBe(true);
     });
 
     it('should not flag the System program', () => {
-        expect(isRentFundingProgram(SystemProgram.programId)).toBe(false);
+        expect(isRentFundingProgram(SYSTEM_PROGRAM_ADDRESS)).toBe(false);
     });
 
     it('should not flag arbitrary program IDs', () => {
-        expect(isRentFundingProgram(new PublicKey('11111111111111111111111111111112'))).toBe(false);
+        expect(isRentFundingProgram(address('11111111111111111111111111111112'))).toBe(false);
     });
 });
 
@@ -170,10 +176,12 @@ describe('collectTransferInstructions against ATA rent-funding fixture', () => {
 
     it('should let the receipt layer drop the inner match by inspecting the parent program', () => {
         const sol = collectTransferInstructions(devnetSolWithAtaRentTx, isSolTransferInstruction);
-        const topLevel = devnetSolWithAtaRentTx.transaction.message.instructions;
+        const topLevel = devnetSolWithAtaRentTx.instructions;
         const filtered = sol.filter(({ innerIndex, topLevelIndex }) => {
             if (innerIndex === undefined) return true;
-            return !isRentFundingProgram(topLevel[topLevelIndex].programId);
+            const parent = topLevel[topLevelIndex];
+            assert.isDefined(parent);
+            return !isRentFundingProgram(parent.programAddress);
         });
         expect(filtered.map(({ topLevelIndex, innerIndex }) => ({ innerIndex, topLevelIndex }))).toEqual([
             { innerIndex: undefined, topLevelIndex: 0 },

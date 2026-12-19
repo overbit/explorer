@@ -1,23 +1,28 @@
 import { Badge } from '@components/shared/ui/badge';
-import { Account, useAccountInfo, useFetchAccountInfo } from '@providers/accounts';
-import { ConcurrentMerkleTreeAccount, MerkleTree } from '@solana/spl-account-compression';
+import { decodeConcurrentMerkleTreeAccount, verifyMerkleProof } from '@explorer/decoder-account-compression';
+import { type Account, useAccountInfo, useFetchAccountInfo } from '@providers/accounts';
 import { PublicKey } from '@solana/web3.js';
 import React from 'react';
 
 import { useCluster } from '@/app/providers/cluster';
 import {
-    CompressedNft,
-    CompressedNftProof,
+    type CompressedNft,
+    type CompressedNftProof,
     useCompressedNft,
     useCompressedNftProof,
 } from '@/app/providers/compressed-nft';
-import { toBuffer } from '@/app/shared/lib/bytes';
 import { type KeyValueRow, KeyValueRows } from '@/app/shared/ui/key-value';
 import { OverviewCard } from '@/app/shared/ui/OverviewCard';
 
 import { Address } from '../common/Address';
 
-export function CompressedNFTInfoCard({ account, onNotFound }: { account?: Account; onNotFound: () => never }) {
+export function CompressedNFTInfoCard({
+    account,
+    onNotFound,
+}: {
+    account?: Account | undefined;
+    onNotFound: () => never;
+}) {
     const { url } = useCluster();
     const compressedNft = useCompressedNft({ address: account?.pubkey.toString() ?? '', url });
     const proof = useCompressedNftProof({ address: account?.pubkey.toString() ?? '', url });
@@ -45,15 +50,15 @@ export function DasCompressionInfoCard({
     }, [compressedInfo.tree]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const root = new PublicKey(proof.root);
-    const proofVerified = MerkleTree.verify(root.toBuffer(), {
-        leaf: new PublicKey(compressedNft.compression.asset_hash).toBuffer(),
+    const proofVerified = verifyMerkleProof({
+        leaf: compressedNft.compression.asset_hash,
         leafIndex: compressedNft.compression.leaf_id,
-        proof: proof.proof.map(proofData => new PublicKey(proofData).toBuffer()),
-        root: root.toBuffer(),
+        proof: proof.proof,
+        root: proof.root,
     });
     const canopyDepth =
         treeAccountInfo && treeAccountInfo.data && treeAccountInfo.data.data.raw
-            ? ConcurrentMerkleTreeAccount.fromBuffer(toBuffer(treeAccountInfo.data.data.raw)).getCanopyDepth()
+            ? decodeConcurrentMerkleTreeAccount(treeAccountInfo.data.data.raw).canopyDepth
             : 0;
     const proofSize = proof.proof.length - canopyDepth;
 

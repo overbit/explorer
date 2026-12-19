@@ -3,9 +3,18 @@
 import { CollapsibleSection } from '@components/shared/ui/collapsible-section';
 import { StatsNotReady } from '@components/StatsNotReady';
 import { ClusterStatsStatus, PERF_UPDATE_SEC, usePerformanceInfo } from '@providers/stats/solanaClusterStats';
-import { PerformanceInfo } from '@providers/stats/solanaPerformanceInfo';
+import type { PerformanceInfo } from '@providers/stats/solanaPerformanceInfo';
 import { getOwn } from '@shared/lib/object';
-import { BarElement, CategoryScale, Chart, ChartData, ChartOptions, LinearScale, Plugin, Tooltip } from 'chart.js';
+import {
+    BarElement,
+    CategoryScale,
+    Chart,
+    type ChartData,
+    type ChartOptions,
+    LinearScale,
+    type Plugin,
+    Tooltip,
+} from 'chart.js';
 import { renderText } from 'chart.js/helpers';
 import React from 'react';
 import { Bar } from 'react-chartjs-2';
@@ -110,7 +119,7 @@ const TPS_CHART_OPTIONS = (historyMaxTps: number, minutesPerBar: number): ChartO
                         if (tooltipContent) {
                             const valueEl = document.createElement('div');
                             valueEl.className = 'value';
-                            valueEl.textContent = `${raw} TPS`;
+                            valueEl.textContent = `${formatTps(Number(raw))} TPS`;
                             const labelEl = document.createElement('div');
                             labelEl.className = 'label';
                             labelEl.textContent = `${(BAR_COUNT - dataIndex) * minutesPerBar}min ago`;
@@ -163,6 +172,7 @@ const TPS_CHART_OPTIONS = (historyMaxTps: number, minutesPerBar: number): ChartO
                 min: 0,
                 position: 'right',
                 suggestedMax: historyMaxTps,
+                // No fixed step or integer precision: either flattens the axis for a cluster under 1 TPS.
                 ticks: {
                     color: TICK_COLOR,
                     count: 5,
@@ -170,8 +180,6 @@ const TPS_CHART_OPTIONS = (historyMaxTps: number, minutesPerBar: number): ChartO
                     font: {
                         size: 10,
                     },
-                    precision: 0,
-                    stepSize: 500,
                     textStrokeColor: '#EEE',
                 },
             },
@@ -186,7 +194,7 @@ type TpsBarChartProps = {
 };
 function TpsBarChart({ performanceInfo, series, setSeries }: TpsBarChartProps) {
     const { perfHistory, avgTps, historyMaxTps } = performanceInfo;
-    const averageTps = Math.round(avgTps != null ? avgTps : 0.0).toLocaleString('en-US');
+    const averageTps = formatTps(avgTps != null ? avgTps : 0.0);
     const transactionCount = <AnimatedTransactionCount info={performanceInfo} />;
     const { minutesPerBar } = getOwn(SERIES_INFO, series);
     // A node with less history than the interval returns fewer bars; the empty slots in front keep the axis at the
@@ -320,6 +328,15 @@ function AnimatedTransactionCount({ info }: { info: PerformanceInfo }) {
     );
 }
 
+// Whole numbers would read 0 on a cluster under 1 TPS, and fractions are noise once TPS is large.
+function formatTps(tps: number) {
+    const fractionDigits = tps < 10 ? 2 : 0;
+    return tps.toLocaleString('en-US', {
+        maximumFractionDigits: fractionDigits,
+        minimumFractionDigits: fractionDigits,
+    });
+}
+
 /** Missing bars, oldest first, as `undefined` so they render as empty slots rather than zero TPS. */
 function padStart<T>(series: T[], length: number): (T | undefined)[] {
     return [...Array<undefined>(Math.max(0, length - series.length)).fill(undefined), ...series.slice(-length)];
@@ -337,7 +354,7 @@ function padStart<T>(series: T[], length: number): (T | undefined)[] {
 const TIME_SCALE_PLUGIN: Plugin<'bar'> = {
     afterDraw(chart) {
         const index = chart.getActiveElements()[0]?.index;
-        const scale = chart.scales.x;
+        const scale = chart.scales['x'];
         const text = index === undefined ? undefined : chart.data.labels?.at(index);
         const item = index === undefined ? undefined : scale?.getLabelItems().at(index);
         if (!scale || !item || typeof text !== 'string') return;
@@ -363,7 +380,7 @@ const TIME_SCALE_PLUGIN: Plugin<'bar'> = {
     },
     // The scale draws from the label items it caches, so moving the first one here moves the drawn label.
     beforeDraw(chart) {
-        const scale = chart.scales.x;
+        const scale = chart.scales['x'];
         const first = scale?.getLabelItems()[0];
         if (!scale || !first) return;
         const [, y] = first.options.translation ?? [0, 0];

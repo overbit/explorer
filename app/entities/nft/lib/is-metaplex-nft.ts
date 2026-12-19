@@ -1,8 +1,8 @@
 import { TokenStandard } from '@metaplex-foundation/mpl-token-metadata';
 import { isSome } from '@metaplex-foundation/umi';
-import { MintAccountInfo } from '@validators/accounts/token';
+import type { MintAccountInfo } from '@validators/accounts/token';
 
-import { isTokenProgramData, ParsedData, TokenProgramData } from '@/app/providers/accounts';
+import { isTokenProgramData, type ParsedData, type TokenProgramData } from '@/app/providers/accounts';
 
 const NFT_TOKEN_STANDARDS = [
     TokenStandard.NonFungible,
@@ -29,6 +29,6 @@ export default function isMetaplexNFT(
         parsedData.parsed.type === 'mint' &&
         parsedData.nftData &&
         mintInfo?.decimals === 0 &&
-        (parseInt(mintInfo.supply) === 1 || (tokenStandard != null && NFT_TOKEN_STANDARDS.includes(tokenStandard)))
+        (mintInfo.supply === 1n || (tokenStandard != null && NFT_TOKEN_STANDARDS.includes(tokenStandard)))
     );
 }

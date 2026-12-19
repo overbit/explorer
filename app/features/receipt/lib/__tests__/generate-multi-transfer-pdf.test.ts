@@ -1,8 +1,3 @@
-import { vi } from 'vitest';
-
-import type { FormattedReceipt } from '../../types';
-import { generateMultiTransferPdf } from '../generate-multi-transfer-pdf';
-import { loadPdfDeps } from '../generate-receipt-pdf';
 import {
     buildMultiSolReceipt,
     collectTextFromMock as collectText,
@@ -19,11 +14,16 @@ import {
     SOL_RECEIPT as RECEIPT,
     stubSvgRasterizationUnsupported,
     SVG_RASTERIZATION_ERROR,
-} from './__fixtures__/pdf-mocks';
+} from '@features/receipt/__fixtures__/pdf-mocks';
+import { vi } from 'vitest';
+
+import type { FormattedReceipt } from '../../types';
+import { generateMultiTransferPdf } from '../generate-multi-transfer-pdf';
+import { loadPdfDeps } from '../generate-receipt-pdf';
 
 vi.mock('jspdf', () => ({ jsPDF: mockJsPDF }));
 vi.mock('qrcode', () => qrcodeModule);
-vi.mock('../pdf-fonts', async () => (await import('./__fixtures__/pdf-mocks')).pdfFontsModule);
+vi.mock('../pdf-fonts', async () => (await import('@features/receipt/__fixtures__/pdf-mocks')).pdfFontsModule);
 
 describe('generateMultiTransferPdf', () => {
     const mockOnError = vi.fn();
@@ -105,12 +105,12 @@ describe('generateMultiTransferPdf', () => {
 
         const allText = collectText();
 
-        for (let i = 0; i < 16; i++) {
-            expect(allText).toContain(transfers[i].sender.address);
+        for (const transfer of transfers.slice(0, 16)) {
+            expect(allText).toContain(transfer.sender.address);
         }
         // 17th onward should not be rendered
-        for (let i = 16; i < 20; i++) {
-            expect(allText).not.toContain(transfers[i].sender.address);
+        for (const transfer of transfers.slice(16)) {
+            expect(allText).not.toContain(transfer.sender.address);
         }
         expect(allText).toContain('Only the 16 largest transfers are shown here');
         expect(allText).toContain('full list of 20 transfers');
@@ -120,7 +120,12 @@ describe('generateMultiTransferPdf', () => {
         // Build 20 transfers where amount.raw is the inverse of the index: index 0 → smallest, index 19 → largest.
         // The 16 largest are therefore indices 19..4 (in any order); indices 0..3 must be excluded.
         const transfers = Array.from({ length: 20 }, (_, i) => ({
-            amount: { formatted: `${i + 1}`, raw: (i + 1) * 1_000_000, unit: 'SOL' },
+            amount: {
+                baseUnits: String((i + 1) * 1_000_000),
+                formatted: `${i + 1}`,
+                raw: (i + 1) * 1_000_000,
+                unit: 'SOL',
+            },
             receiver: {
                 address: `Recv${i.toString().padStart(2, '0')}xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx`,
                 truncated: `R${i}`,
@@ -139,12 +144,12 @@ describe('generateMultiTransferPdf', () => {
         const allText = collectText();
 
         // The 16 largest are indices 4..19 — all must be present
-        for (let i = 4; i < 20; i++) {
-            expect(allText).toContain(transfers[i].sender.address);
+        for (const transfer of transfers.slice(4)) {
+            expect(allText).toContain(transfer.sender.address);
         }
         // The 4 smallest (indices 0..3) must be excluded
-        for (let i = 0; i < 4; i++) {
-            expect(allText).not.toContain(transfers[i].sender.address);
+        for (const transfer of transfers.slice(0, 4)) {
+            expect(allText).not.toContain(transfer.sender.address);
         }
     });
 

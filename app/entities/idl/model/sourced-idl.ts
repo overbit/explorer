@@ -1,5 +1,5 @@
-import { type ProgramIdlPair } from '../api/types';
-import { type AnchorIdl, type CodamaIdl, type SupportedIdl } from '../lib/types';
+import type { ProgramIdlPair } from '../api/types';
+import type { AnchorIdl, CodamaIdl, SupportedIdl } from '../lib/types';
 import { IdlVariant } from './idl-variant';
 import { getIdlStandard } from './idl-version';
 
@@ -34,6 +34,10 @@ export function getAnchorIdls(idls: readonly SourcedIdl[]): AnchorIdl[] {
 
 export function getAnchorIdlsWithAccounts(idls: readonly SourcedIdl[]): AnchorIdl[] {
     return getAnchorIdls(idls).filter(idl => (idl.accounts?.length ?? 0) > 0);
+}
+
+export function isProgramMetadataSource({ source }: SourcedIdl): boolean {
+    return source === IdlVariant.ProgramMetadata;
 }
 
 function tagIdl(idl: SupportedIdl): TaggedIdl {

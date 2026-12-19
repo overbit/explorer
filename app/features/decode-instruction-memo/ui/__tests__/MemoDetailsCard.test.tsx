@@ -2,7 +2,6 @@ import { toInstructionNode } from '@entities/instruction-card';
 import { createInstructionParserDispatcher } from '@entities/instruction-parser';
 import { type ParsedInstruction, PublicKey } from '@solana/web3.js';
 import { screen, waitFor } from '@testing-library/react';
-import React from 'react';
 import { vi } from 'vitest';
 
 import { readCardRows, renderTxCard } from '@/app/__tests__/card-harness';
@@ -28,6 +27,14 @@ describe('MemoDetailsCard', () => {
         });
 
         expect(screen.getByText('Memo Program: Memo')).toBeInTheDocument();
+    });
+
+    it('should show the memo without control and bidi characters', async () => {
+        renderCard(memoInstruction('\u0015pay\u202Egnp.exe'));
+
+        await waitFor(() => {
+            expect(readCardRows()[1]).toEqual(['Data (UTF-8)', 'paygnp.exe']);
+        });
     });
 
     // A memo is free-form text of any length, so the card breaks it rather than letting it stretch the row.

@@ -2,8 +2,16 @@ import { SolarizedJsonViewer } from '@components/common/JsonViewer';
 import { Button } from '@components/shared/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@components/shared/ui/tabs';
 import { useExplorerLink } from '@entities/cluster';
-import { ProgramLogs, TxErrorStatus, TxExecutionStatus, TxSimulationStatus } from '@entities/program-logs';
-import { ReactNode, useState } from 'react';
+import {
+    type LogRow,
+    parseProgramLogs,
+    ProgramLogs,
+    TxErrorStatus,
+    TxExecutionStatus,
+    TxSimulationStatus,
+} from '@entities/program-logs';
+import { useInstructionLogRows } from '@entities/program-logs/client';
+import { type ReactNode, useMemo, useState } from 'react';
 import { Code } from 'react-feather';
 
 import { Card } from '@/app/shared/ui/Card';
@@ -11,7 +19,7 @@ import { Card } from '@/app/shared/ui/Card';
 import type { InstructionExecutionResult, InstructionSimulationResult, ResultLogs } from '../model/transaction/types';
 
 type InstructionExecutionActivityProps = {
-    lastResult?: InstructionExecutionResult;
+    lastResult?: InstructionExecutionResult | undefined;
 };
 
 export function InstructionExecutionActivity({ lastResult }: InstructionExecutionActivityProps) {
@@ -31,7 +39,7 @@ export function InstructionExecutionActivity({ lastResult }: InstructionExecutio
 }
 
 type InstructionSimulationActivityProps = {
-    lastSimulation?: InstructionSimulationResult;
+    lastSimulation?: InstructionSimulationResult | undefined;
 };
 
 export function InstructionSimulationActivity({ lastSimulation }: InstructionSimulationActivityProps) {
@@ -54,7 +62,7 @@ export function InstructionSimulationActivity({ lastSimulation }: InstructionSim
 function CardWithTabs({ tabs }: { tabs: { id: string; title: string; component: ReactNode }[] }) {
     return (
         <Card variant="tight" className="flex min-h-0 flex-grow flex-col">
-            <Tabs defaultValue={tabs[0]?.id} className="flex min-h-0 flex-col">
+            <Tabs {...(tabs[0] && { defaultValue: tabs[0].id })} className="flex min-h-0 flex-col">
                 <div className="border-b border-neutral-950 px-6 [border-bottom-style:solid]">
                     <TabsList className="-mb-px">
                         {tabs.map(tab => (
@@ -76,6 +84,8 @@ function CardWithTabs({ tabs }: { tabs: { id: string; title: string; component: 
 
 function ResultLogsView({ header, logs }: { header?: ReactNode; logs: ResultLogs | undefined }) {
     const [showRaw, setShowRaw] = useState(false);
+    const parsedLogs = useMemo(() => logs && parseProgramLogs(logs.raw), [logs]);
+    const rows = useInstructionLogRows({ error: logs?.error, instructions: undefined, logs: parsedLogs });
 
     return (
         <div className="flex min-h-0 flex-col gap-1">
@@ -89,7 +99,7 @@ function ResultLogsView({ header, logs }: { header?: ReactNode; logs: ResultLogs
                 {header}
 
                 <div className="overflow-x-auto">
-                    {showRaw ? <RawLogs lines={logs?.raw ?? []} /> : <LogRows rows={logs?.rows ?? []} />}
+                    {showRaw ? <RawLogs lines={logs?.raw ?? []} /> : <LogRows rows={rows ?? []} />}
                 </div>
             </div>
         </div>
@@ -113,7 +123,7 @@ function RawLogs({ lines }: { lines: string[] }) {
     );
 }
 
-function LogRows({ rows }: { rows: ResultLogs['rows'] }) {
+function LogRows({ rows }: { rows: LogRow[] }) {
     if (rows.length === 0) {
         return (
             <div className="flex items-center justify-center pb-6 text-center">

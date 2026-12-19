@@ -1,7 +1,7 @@
 import { useSlotTime } from '@entities/slot-time';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { usePathname, useSearchParams } from 'next/navigation';
-import { type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useCluster, useClusterInfo } from '@/app/providers/cluster';
@@ -110,6 +110,17 @@ describe('FeatureGatesView', () => {
             expect(useClusterInfo).toHaveBeenCalledWith({ enabled: false });
             expect(useSlotTime).toHaveBeenCalledWith({ enabled: false });
             expect(screen.getByText('Custom cluster')).toBeInTheDocument();
+        });
+
+        it('should defer both queries on edgenet, showing the not-available card', () => {
+            vi.mocked(useCluster).mockReturnValue({ cluster: Cluster.Edgenet } as ReturnType<typeof useCluster>);
+
+            render(<FeatureGatesView />);
+
+            expect(useClusterInfo).toHaveBeenCalledWith({ enabled: false });
+            expect(useSlotTime).toHaveBeenCalledWith({ enabled: false });
+            expect(screen.getByText('Edgenet cluster')).toBeInTheDocument();
+            expect(screen.getByText('Enumeration of feature gates is not available on Edgenet.')).toBeInTheDocument();
         });
     });
 

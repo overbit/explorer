@@ -1,4 +1,5 @@
 /* eslint-disable no-restricted-syntax -- test assertions use RegExp for pattern matching */
+import { fromMessageBytes } from '@explorer/parsers/transaction';
 import { FetchStatus } from '@providers/cache';
 import { useRawTransactionDetails } from '@providers/transactions/raw';
 import { TransactionMessage } from '@solana/web3.js';
@@ -13,16 +14,7 @@ import { instructionParserDispatcher } from '@/app/tx/instruction-parser-dispatc
 import { PermalinkView } from '../InspectorPage';
 import { buildMessage, INNER_INSTRUCTIONS } from './__fixtures__/create-idempotent-tx';
 
-vi.mock('swr', () => ({
-    __esModule: true,
-    default: vi.fn(() => ({
-        data: undefined,
-        error: undefined,
-        isLoading: false,
-        isValidating: false,
-        mutate: vi.fn(),
-    })),
-}));
+vi.mock('swr', async () => (await import('@/app/__tests__/swr-idle')).idleSwrModule);
 
 vi.mock('@features/decode-instruction-with-idl', async importOriginal => ({
     ...(await importOriginal<typeof import('@features/decode-instruction-with-idl')>()),
@@ -73,16 +65,16 @@ function renderAtSlot(slot: number) {
 
 function rawTransaction(slot: number): RawTransaction {
     const message = buildMessage();
+    const messageBytes = message.serialize();
 
     return {
         message,
-        messageBytes: message.serialize(),
+        messageBytes,
         meta: { innerInstructions: INNER_INSTRUCTIONS, postBalances: [], preBalances: [] },
+        parsedTransaction: fromMessageBytes(messageBytes, { signatures: [SIGNATURE] }),
         serializedSize: 0,
-        signatures: [SIGNATURE],
         slot,
         transaction: TransactionMessage.decompile(message),
-        version: 0,
     };
 }
 

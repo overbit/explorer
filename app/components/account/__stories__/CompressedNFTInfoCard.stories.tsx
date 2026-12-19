@@ -1,5 +1,5 @@
 import { PublicKey } from '@solana/web3.js';
-import { nextjsParameters, withClusterAndAccounts, withTokenInfoBatch } from '@storybook-config/decorators';
+import { withClusterAndAccounts } from '@storybook-config/decorators';
 import type { Meta, StoryObj } from '@storybook-config/types';
 
 import type { CompressedNft, CompressedNftProof } from '@/app/providers/compressed-nft';
@@ -8,7 +8,7 @@ import { DasCompressionInfoCard } from '../CompressedNFTInfoCard';
 
 const TREE_KEY = new PublicKey('TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA');
 
-// Hashes are randomly-generated 32-byte pubkey-format strings. MerkleTree.verify
+// Hashes are randomly-generated 32-byte pubkey-format strings. verifyMerkleProof
 // returns false on these (which is the intent — the badge renders the "Not Verified"
 // path) without us needing to construct a real proof.
 const sampleProof: CompressedNftProof = {
@@ -31,7 +31,7 @@ const sampleCompressedNft = {
         creator_hash: 'SysvarRent111111111111111111111111111111111',
         data_hash: 'SysvarC1ock11111111111111111111111111111111',
         eligible: true,
-        leaf_id: 42,
+        leaf_id: 0,
         seq: 17,
         tree: TREE_KEY.toBase58(),
     },
@@ -41,9 +41,8 @@ const sampleCompressedNft = {
 // proofSize === proof.length. The stories pick the proof length to reach each Proof Size badge.
 const meta = {
     component: DasCompressionInfoCard,
-    decorators: [withClusterAndAccounts, withTokenInfoBatch],
+    decorators: [withClusterAndAccounts],
     parameters: {
-        ...nextjsParameters,
         docs: {
             description: {
                 component: [

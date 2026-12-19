@@ -2,7 +2,7 @@ import { gen } from '@__fixtures__/gen';
 import { PublicKey } from '@solana/web3.js';
 import { render, screen } from '@testing-library/react';
 import { useSearchParams } from 'next/navigation';
-import { ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { vi } from 'vitest';
 
 import { FeatureAccountSection } from '@/app/components/account/FeatureAccountSection';
@@ -14,9 +14,7 @@ import { FEATURE_PROGRAM_ID } from '@/app/utils/parseFeatureAccount';
 
 const { refreshAccount } = vi.hoisted(() => ({ refreshAccount: vi.fn() }));
 
-vi.mock('next/navigation', () => ({
-    useSearchParams: vi.fn(),
-}));
+vi.mock('next/navigation', () => import('@/app/__tests__/next-navigation'));
 
 vi.mock('@/app/providers/cluster', () => ({
     EPOCH_INFO_REFRESH_MS: 30_000,
@@ -89,6 +87,7 @@ describe('FeatureAccountSection', () => {
 
     it('should show a feature not activated yet as a chip, with a dash for its activation epoch', () => {
         const gate = FEATURE_GATES[0];
+        assert.isDefined(gate);
         // An account the feature program doesn't own reads as a known feature that hasn't been activated.
         render(
             <FeatureAccountSection

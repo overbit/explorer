@@ -45,7 +45,7 @@ describe('buildTokenBalances', () => {
         expect(result.postTokenBalances).toHaveLength(1);
         expect(result.postTokenBalances[0]).toMatchObject({
             mint: USDC_MINT.toBase58(),
-            uiTokenAmount: { amount: '1000000', decimals: 6 },
+            tokenAmount: { amount: 1000000n, decimals: 6 },
         });
     });
 
@@ -80,7 +80,7 @@ describe('buildTokenBalances', () => {
         expect(result.postTokenBalances).toHaveLength(1);
         expect(result.postTokenBalances[0]).toMatchObject({
             accountIndex: 1,
-            uiTokenAmount: { amount: '2000000', decimals: 6 },
+            tokenAmount: { amount: 2000000n, decimals: 6 },
         });
     });
 
@@ -91,6 +91,7 @@ describe('buildTokenBalances', () => {
         expect(result.preTokenBalances[0]).toMatchObject({
             mint: USDC_MINT.toBase58(),
             owner: SOME_KEY.toBase58(),
+            tokenAmount: { amount: 1000000n, decimals: 6 },
         });
     });
 
@@ -101,7 +102,7 @@ describe('buildTokenBalances', () => {
         const result = buildTokenBalances([keyA, keyB], [undefined, undefined], [POST_SYSTEM_ACCOUNT, undefined], {});
 
         expect(result.accountKeys).toHaveLength(2);
-        expect(result.accountKeys[0].pubkey).toBe(keyA);
-        expect(result.accountKeys[1].pubkey).toBe(keyB);
+        expect(result.accountKeys[0]?.pubkey).toBe(keyA);
+        expect(result.accountKeys[1]?.pubkey).toBe(keyB);
     });
 });

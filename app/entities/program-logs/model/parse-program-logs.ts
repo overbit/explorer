@@ -28,7 +28,7 @@ export function parseProgramLogs(lines: readonly string[]): ParsedProgramLogs {
         }
 
         const invoke = line.match(INVOKE);
-        if (invoke) {
+        if (invoke?.[1] !== undefined) {
             stack.length = Math.max(0, Math.min(stack.length, Number(invoke[2]) - 1));
             const invocation: InnerInvocation = { computeUnits: undefined, entries: [], programAddress: invoke[1] };
             const parent = stack.at(-1);
@@ -60,6 +60,12 @@ export function getLoggedComputeUnits({ invocations }: ParsedProgramLogs): numbe
     return invocations.reduce((sum, invocation) => sum + (invocation.computeUnits ?? 0), 0);
 }
 
+export function toInnerInvocations(invocation: Invocation): InnerInvocation[] {
+    return invocation.entries.flatMap(entry =>
+        entry.kind === 'invocation' ? [entry.invocation, ...toInnerInvocations(entry.invocation)] : [],
+    );
+}
+
 /* eslint-disable no-restricted-syntax -- the runtime writes these lines in a fixed format */
 const INVOKE = /^Program (\w+) invoke \[(\d+)\]/;
 const CONSUMED = /^Program \w+ consumed (\d+ .*)/;
@@ -75,11 +81,11 @@ function toEntry(line: string): InvocationEntry {
     if (line.startsWith(DATA_PREFIX)) return { kind: 'data', text: line.slice(DATA_PREFIX.length) };
 
     const consumed = line.match(CONSUMED);
-    if (consumed) return { kind: 'consumed', text: consumed[1] };
+    if (consumed?.[1] !== undefined) return { kind: 'consumed', text: consumed[1] };
     if (SUCCESS.test(line)) return { kind: 'success' };
 
     const failed = line.match(FAILED);
-    if (failed) return { kind: 'failed', text: failed[1] };
+    if (failed?.[1] !== undefined) return { kind: 'failed', text: failed[1] };
 
     return { kind: line.includes('failed') ? 'error' : 'text', text: line };
 }

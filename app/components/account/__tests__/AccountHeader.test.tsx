@@ -1,13 +1,18 @@
+import { makeAccount, makeProgramAccountData } from '@entities/account/__fixtures__/account';
+import { useDasImage } from '@entities/digital-asset';
+import { tokenInfo } from '@entities/token-info/__fixtures__/token-info';
+import { isTokenProgramData, useMintAccountInfo } from '@providers/accounts';
 import { PublicKey } from '@solana/web3.js';
 import { render, screen } from '@testing-library/react';
-import React from 'react';
+import type { MintAccountInfo } from '@validators/accounts/token';
 import { vi } from 'vitest';
 
 import { AccountHeader } from '@/app/components/account/AccountHeader';
 import { accountBytes, MAINNET_NFTS, nftokenAccount } from '@/app/features/nftoken/__tests__/fixtures';
 import { useSecurityTxt } from '@/app/features/security-txt';
 import { createNeodymeSecurityTxt, createPmpSecurityTxt } from '@/app/features/security-txt/ui/__tests__/helpers';
-import type { Account, UpgradeableLoaderAccountData } from '@/app/providers/accounts';
+import type { Account, AccountData } from '@/app/providers/accounts';
+import { getProxiedUri } from '@/app/shared/lib/metadata-proxy';
 import { Cluster } from '@/app/utils/cluster';
 import { PROGRAM_INFO_BY_ID } from '@/app/utils/programs';
 
@@ -51,13 +56,16 @@ vi.mock('@entities/nft', async () => ({
     isMetaplexNFT: vi.fn(() => false),
 }));
 
-vi.mock('@utils/token-info', () => ({
-    isRedactedTokenAddress: vi.fn(() => false),
+vi.mock('@entities/digital-asset', async () => ({
+    ...(await vi.importActual('@entities/digital-asset')),
+    useDasImage: vi.fn(),
 }));
 
 const NON_TRUSTED_ADDRESS = '11111111111111111111111111111112';
 const TRUSTED_ADDRESS = '11111111111111111111111111111111';
-const TRUSTED_NAME = PROGRAM_INFO_BY_ID[TRUSTED_ADDRESS].name;
+const TRUSTED_PROGRAM = PROGRAM_INFO_BY_ID[TRUSTED_ADDRESS];
+assert.isDefined(TRUSTED_PROGRAM);
+const TRUSTED_NAME = TRUSTED_PROGRAM.name;
 
 describe('AccountHeader', () => {
     describe('ProgramHeader', () => {
@@ -131,14 +139,11 @@ describe('AccountHeader', () => {
 
         it('should render the "Stake Account" title instead of the generic "Account" fallback', () => {
             const stakeAddress = '5ASxtmcPKDeD8NoE5QpskizPokqDdX1qHFiqZb1spLdo';
-            const account = {
-                data: { parsed: { parsed: { type: 'delegated' }, program: 'stake' } },
-                executable: false,
-                lamports: 100,
-                owner: PublicKey.default,
+            const account = makeAccount({
+                data: { parsed: { parsed: { type: 'delegated' }, program: 'stake' } } as unknown as AccountData,
                 pubkey: new PublicKey(stakeAddress),
                 space: 200,
-            } as unknown as Account;
+            });
 
             render(<AccountHeader address={stakeAddress} account={account} tokenInfo={undefined} isTokenInfoLoading />);
 
@@ -167,7 +172,89 @@ describe('AccountHeader', () => {
             expect(screen.getByTestId('compressed-nft-header')).toBeInTheDocument();
         });
     });
+
+    describe('token mint', () => {
+        const MINT = 'AK76YSJJVqTEGHG3paqJCK9WmPHNcAQ9iQnSMYMDpump';
+        const LOGO_URI = 'https://example.com/token-info-logo.png';
+        const DAS_IMAGE = 'https://example.com/das-image.png';
+
+        beforeEach(() => {
+            vi.mocked(isTokenProgramData).mockReturnValue(true);
+            vi.mocked(useDasImage).mockImplementation(mint => (mint ? DAS_IMAGE : undefined));
+        });
+
+        describe.each([
+            {
+                kind: 'Token-2022',
+                mintInfo: token2022MintInfo(MINT),
+                parsedData: { parsed: { type: 'mint' }, program: 'spl-token-2022' },
+            },
+            {
+                kind: 'Metaplex',
+                mintInfo: undefined,
+                parsedData: {
+                    nftData: {
+                        json: undefined,
+                        metadata: { name: 'Pump', symbol: 'PUMP', uri: 'https://example.com/meta.json' },
+                    },
+                    parsed: { type: 'mint' },
+                    program: 'spl-token',
+                },
+            },
+        ])('when the $kind metadata has no image', ({ mintInfo, parsedData }) => {
+            beforeEach(() => {
+                vi.mocked(useMintAccountInfo).mockReturnValue(mintInfo);
+            });
+
+            it('should show the token info logo', () => {
+                renderMintHeader(MINT, parsedData, LOGO_URI);
+
+                expect(screen.getByAltText('Token logo')).toHaveAttribute('src', getProxiedUri(LOGO_URI));
+            });
+
+            it('should show the DAS image when the token info logo is empty', () => {
+                renderMintHeader(MINT, parsedData, '');
+
+                expect(screen.getByAltText('Token logo')).toHaveAttribute('src', getProxiedUri(DAS_IMAGE));
+            });
+        });
+    });
 });
+
+function renderMintHeader(mint: string, parsedData: unknown, logoURI: string) {
+    const account = {
+        data: { parsed: parsedData },
+        executable: false,
+        pubkey: new PublicKey(mint),
+    } as unknown as Account;
+    render(
+        <AccountHeader
+            address={mint}
+            account={account}
+            tokenInfo={{ ...tokenInfo(mint), logoURI }}
+            isTokenInfoLoading={false}
+        />,
+    );
+}
+
+function token2022MintInfo(mint: string): MintAccountInfo {
+    return {
+        extensions: [
+            {
+                extension: 'tokenMetadata',
+                state: {
+                    additionalMetadata: [],
+                    mint,
+                    name: 'Pump',
+                    symbol: 'PUMP',
+                    updateAuthority: null,
+                    uri: 'https://example.com/meta.json',
+                },
+            },
+            { extension: 'metadataPointer', state: { authority: null, metadataAddress: mint } },
+        ],
+    } as unknown as MintAccountInfo;
+}
 
 function renderHeader(address: string) {
     render(
@@ -181,24 +268,10 @@ function renderHeader(address: string) {
 }
 
 function programAccount(address: string): Account {
-    const parsedData: UpgradeableLoaderAccountData = {
-        parsed: {
-            info: {
-                programData: PublicKey.default,
-            },
-            type: 'program',
-        },
-        program: 'bpf-upgradeable-loader',
-    };
-
-    return {
-        data: {
-            parsed: parsedData,
-        },
+    return makeAccount({
+        data: { parsed: makeProgramAccountData() },
         executable: true,
-        lamports: 0,
-        owner: PublicKey.default,
         pubkey: new PublicKey(address),
         space: 0,
-    };
+    });
 }

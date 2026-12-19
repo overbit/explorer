@@ -3,6 +3,7 @@ import { act, renderHook } from '@testing-library/react';
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { rpcStub } from '@/app/__tests__/mock-rpc';
 import { waitForHook } from '@/app/__tests__/swr-hook';
 
 vi.mock('@providers/cluster', () => ({
@@ -12,21 +13,9 @@ vi.mock('@providers/cluster', () => ({
     })),
 }));
 
-// The kit rpc pattern is rpc.getSignaturesForAddress(address, config).send(); the mock unwraps
-// the pending-request layer so tests can queue results with plain mockResolvedValue*.
 const rpcMocks = vi.hoisted(() => ({ getSignaturesForAddress: vi.fn() }));
 
-vi.mock('@entities/cluster', async () => {
-    const actual = await vi.importActual<typeof import('@entities/cluster')>('@entities/cluster');
-    return {
-        ...actual,
-        getRpc: () => ({
-            getSignaturesForAddress: (...args: unknown[]) => ({
-                send: () => rpcMocks.getSignaturesForAddress(...args),
-            }),
-        }),
-    };
-});
+vi.mock('@/app/entities/cluster/api/get-rpc', () => ({ getRpc: () => rpcStub(rpcMocks) }));
 
 const fetchParsedTransactions = vi.hoisted(() => vi.fn());
 vi.mock('../../api/fetch-parsed-transactions', () => ({ fetchParsedTransactions }));
@@ -86,7 +75,9 @@ function mockRpcError(code: number, message: string) {
 
 // Parse the JSON body of the Nth fetch call into [address, options].
 function requestParams(call = 0): [string, Record<string, any>] {
-    const body = JSON.parse(fetchMock.mock.calls[call][1].body);
+    const fetchCall = fetchMock.mock.calls[call];
+    assert.isDefined(fetchCall);
+    const body = JSON.parse(fetchCall[1].body);
     expect(body.method).toBe('getTransactionsForAddress');
     return body.params;
 }
@@ -202,7 +193,7 @@ describe('useFetchAccountHistory — getTransactionsForAddress', () => {
 
         await waitForHook(() => expect(fetchMock).toHaveBeenCalled());
         const [, options] = requestParams();
-        expect(options.filters).toEqual({
+        expect(options['filters']).toEqual({
             blockTime: { gte: 1_700_000_000, lte: 1_700_100_000 },
             status: 'failed',
         });
@@ -311,7 +302,7 @@ describe('useFetchAccountHistory with transactions', () => {
         act(() => result.current.fetch(toAddress(ADDRESS)));
         await waitForHook(() => expect(result.current.history?.data?.fetched).toHaveLength(2));
         expect(result.current.history?.status).toBe(FetchStatus.Fetching);
-        expect(fetchParsedTransactions.mock.calls[0][0].signatures).toEqual(['a', 'b']);
+        expect(fetchParsedTransactions.mock.calls[0]?.[0].signatures).toEqual(['a', 'b']);
 
         act(() => {
             onSettled('a', LOADED);
@@ -342,7 +333,7 @@ describe('useFetchAccountHistory with transactions', () => {
             act(() => result.current.fetch(toAddress(ADDRESS), true));
             await waitForHook(() => expect(fetchParsedTransactions).toHaveBeenCalledTimes(2));
 
-            expect(fetchParsedTransactions.mock.calls[1][0].signatures).toEqual(expected);
+            expect(fetchParsedTransactions.mock.calls[1]?.[0].signatures).toEqual(expected);
         },
     );
 
@@ -354,7 +345,7 @@ describe('useFetchAccountHistory with transactions', () => {
         act(() => result.current.fetch(toAddress(ADDRESS)));
         await waitForHook(() => expect(fetchParsedTransactions).toHaveBeenCalledTimes(2));
 
-        expect(fetchParsedTransactions.mock.calls[1][0].signatures).toEqual([
+        expect(fetchParsedTransactions.mock.calls[1]?.[0].signatures).toEqual([
             'untried-tail',
             'older',
             'skipped',
@@ -375,7 +366,7 @@ describe('useFetchAccountHistory with transactions', () => {
         act(() => result.current.retry(toAddress(ADDRESS)));
         await waitForHook(() => expect(fetchParsedTransactions).toHaveBeenCalledTimes(3));
 
-        expect(fetchParsedTransactions.mock.calls[2][0].signatures).toEqual(['replacement']);
+        expect(fetchParsedTransactions.mock.calls[2]?.[0].signatures).toEqual(['replacement']);
     });
 
     it('should fetch on Retry the listed rows whose fetch failed, without a page and with the page status kept', async () => {
@@ -390,7 +381,7 @@ describe('useFetchAccountHistory with transactions', () => {
         await waitForHook(() => expect(fetchParsedTransactions).toHaveBeenCalledTimes(2));
         await waitForHook(() => expect(result.current.history?.status).toBe(FetchStatus.FetchFailed));
 
-        expect(fetchParsedTransactions.mock.calls[1][0].signatures).toEqual(['failed']);
+        expect(fetchParsedTransactions.mock.calls[1]?.[0].signatures).toEqual(['failed']);
         expect(fetchMock).not.toHaveBeenCalled();
     });
 
@@ -402,7 +393,7 @@ describe('useFetchAccountHistory with transactions', () => {
         act(() => result.current.fetchUnfetched(toAddress(ADDRESS)));
         await waitForHook(() => expect(fetchParsedTransactions).toHaveBeenCalledTimes(2));
 
-        expect(fetchParsedTransactions.mock.calls[1][0].signatures).toEqual(['skipped', 'untried', 'untried-tail']);
+        expect(fetchParsedTransactions.mock.calls[1]?.[0].signatures).toEqual(['skipped', 'untried', 'untried-tail']);
         expect(fetchMock).not.toHaveBeenCalled();
     });
 
@@ -545,7 +536,7 @@ describe('useResetAccountHistory', () => {
         });
 
         expect(result.current.history?.data?.fetched).toHaveLength(1);
-        expect(result.current.history?.data?.fetched[0].signature).toBe('filtered');
+        expect(result.current.history?.data?.fetched[0]?.signature).toBe('filtered');
     });
 
     it('should clear only the target address, leaving other addresses intact', async () => {
@@ -593,7 +584,9 @@ describe('getSignaturesForAddress fallback', () => {
 
         await waitForHook(() => expect(result.current.history?.data?.fetched?.[0]?.signature).toBe('legacy'));
         expect(rpcMocks.getSignaturesForAddress).toHaveBeenCalledTimes(1);
-        const [address, opts] = rpcMocks.getSignaturesForAddress.mock.calls[0];
+        const call = rpcMocks.getSignaturesForAddress.mock.calls[0];
+        assert.isDefined(call);
+        const [address, opts] = call;
         expect(address).toBe(ADDRESS);
         // Standard RPCs support none of the filters, so slot bounds are not forwarded.
         expect(opts).toEqual({ limit: 25 });
@@ -810,7 +803,7 @@ describe('getSignaturesForAddress fallback', () => {
         // signature drives the cursor rather than a (now null) paginationToken.
         expect(fetchMock).not.toHaveBeenCalled();
         expect(rpcMocks.getSignaturesForAddress).toHaveBeenCalledTimes(1);
-        expect(rpcMocks.getSignaturesForAddress.mock.calls[0][1]).toEqual({ before: 'sig24', limit: 25 });
+        expect(rpcMocks.getSignaturesForAddress.mock.calls[0]?.[1]).toEqual({ before: 'sig24', limit: 25 });
     });
 
     it('should not let a request in flight across a cluster change latch the new endpoint', async () => {
@@ -849,7 +842,9 @@ describe('getSignaturesForAddress fallback', () => {
         });
 
         await waitForHook(() => expect(fetchMock).toHaveBeenCalled());
-        expect(JSON.parse(fetchMock.mock.calls[0][1].body).method).toBe('getTransactionsForAddress');
+        const fetchCall = fetchMock.mock.calls[0];
+        assert.isDefined(fetchCall);
+        expect(JSON.parse(fetchCall[1].body).method).toBe('getTransactionsForAddress');
         expect(rpcMocks.getSignaturesForAddress).not.toHaveBeenCalled();
     });
 

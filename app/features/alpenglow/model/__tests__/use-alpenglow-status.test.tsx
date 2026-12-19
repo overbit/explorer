@@ -1,11 +1,11 @@
 import { act, renderHook } from '@testing-library/react';
-import { Cluster, ClusterStatus } from '@utils/cluster';
-import { type SWRConfiguration } from 'swr';
+import { Cluster } from '@utils/cluster';
+import type { SWRConfiguration } from 'swr';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
     type ClusterContext,
-    clusterContext,
+    connectedTo,
     FAST_RETRY,
     refocusTab,
     swrWrapper,
@@ -16,7 +16,7 @@ import {
 import { toConnectableUrl } from '@/app/entities/cluster/lib/connectable-url';
 import { Logger } from '@/app/shared/lib/logger';
 
-import { type AgGenesisCertAnswer } from '../../api/fetch-ag-genesis-cert';
+import type { AgGenesisCertAnswer } from '../../api/fetch-ag-genesis-cert';
 import { ERROR_RETRY_COUNT, POLL_INTERVAL_MS, useAlpenglowStatus } from '../use-alpenglow-status';
 
 const MAINNET_URL = 'https://api.mainnet-beta.solana.com';
@@ -238,8 +238,4 @@ function answerWith(answer: AgGenesisCertAnswer) {
 
 function renderStatus(overrides: SWRConfiguration = {}) {
     return renderHook(() => useAlpenglowStatus(), { wrapper: swrWrapper({ ...FAST_RETRY, ...overrides }) });
-}
-
-function connectedTo(cluster: Cluster, url: string) {
-    return clusterContext({ cluster, connectableUrl: url, status: ClusterStatus.Connected, url });
 }

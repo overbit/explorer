@@ -1,5 +1,5 @@
-import { nextjsParameters, withCluster, withTokenInfoBatch } from '@storybook-config/decorators';
-import { INITIAL_VIEWPORTS, withViewportFromGlobal } from '@storybook-config/responsive-decorators';
+import { withCluster } from '@storybook-config/decorators';
+import { withViewportFromGlobal } from '@storybook-config/responsive-decorators';
 import type { Meta, StoryObj } from '@storybook-config/types';
 
 import { UpcomingFeatures } from '../UpcomingFeatures';
@@ -7,11 +7,7 @@ import { UpcomingFeatures } from '../UpcomingFeatures';
 // Known: switching between Mobile/Tablet variants has a brief lag from viewport addon iframe resize + remount.
 const meta = {
     component: UpcomingFeatures,
-    decorators: [withViewportFromGlobal, withCluster, withTokenInfoBatch],
-    parameters: {
-        ...nextjsParameters,
-        viewport: { options: INITIAL_VIEWPORTS },
-    },
+    decorators: [withViewportFromGlobal, withCluster],
     tags: ['autodocs', 'test'],
     title: 'Features/FeatureGate/UpcomingFeatures@Media',
 } satisfies Meta<typeof UpcomingFeatures>;

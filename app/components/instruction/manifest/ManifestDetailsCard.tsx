@@ -105,7 +105,7 @@ function ManifestCard({
                 },
                 ...decoded.args.map(manifestArg),
             ]}
-            events={events}
+            {...(events === undefined ? {} : { events })}
         />
     );
 }

@@ -1,15 +1,15 @@
 import { gen } from '@__fixtures__/gen';
-import type * as SolanaKit from '@solana/kit';
 import { SystemProgram } from '@solana/web3.js';
 import { describe, expect, it, vi } from 'vitest';
 
 import { stubRpcFetch } from '@/app/__tests__/rpc-fetch';
+import { V2_INDEX_KEY, V2_TRANSACTION_ID } from '@/app/entities/transaction-data/__fixtures__/wire-transactions';
 
 import { fetchTransactionDetails } from '../fetch-transaction-details';
 
 // The global setup stubs `createSolanaRpc` so no test reaches the network; these tests exercise the
 // real client against a stubbed `fetch` instead.
-vi.mock('@solana/kit', async () => await vi.importActual<typeof SolanaKit>('@solana/kit'));
+vi.unmock('@solana/kit');
 
 const URL = 'https://mock.rpc';
 const SIGNATURE = gen.signature(1);
@@ -56,8 +56,16 @@ describe('fetchTransactionDetails', () => {
 
         expect(requestBody().params).toEqual([
             SIGNATURE,
-            { commitment: 'confirmed', encoding: 'jsonParsed', maxSupportedTransactionVersion: 1 },
+            { commitment: 'confirmed', encoding: 'jsonParsed', maxSupportedTransactionVersion: 2 },
         ]);
+    });
+
+    it('should send a v2 transaction ID as its index key', async () => {
+        respondWith(null);
+
+        await fetchTransactionDetails(URL, V2_TRANSACTION_ID);
+
+        expect(requestBody().params[0]).toBe(V2_INDEX_KEY);
     });
 
     it('should return null when the RPC does not hold the transaction', async () => {
@@ -76,7 +84,7 @@ describe('fetchTransactionDetails', () => {
             expect(result?.version).toBe(version);
             expect(result?.slot).toBe(372_654_321);
             expect(result?.meta?.fee).toBe(5000);
-            expect(result?.transaction.message.accountKeys[0].pubkey.toBase58()).toBe(FEE_PAYER);
+            expect(result?.transaction.message.accountKeys[0]?.pubkey.toBase58()).toBe(FEE_PAYER);
         },
     );
 

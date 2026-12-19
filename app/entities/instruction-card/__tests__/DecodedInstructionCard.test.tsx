@@ -1,8 +1,7 @@
 import { gen } from '@__fixtures__/gen';
-import { PublicKey, TransactionInstruction } from '@solana/web3.js';
+import { TransactionInstruction } from '@solana/web3.js';
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import React from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { assert, describe, expect, it, vi } from 'vitest';
 
 import type { AccountName } from '../model/accounts';
 import type { InstructionArg } from '../model/args';
@@ -11,11 +10,7 @@ import { toRawInstructionNode } from '../model/node';
 import { type InstructionSurface, InstructionSurfaceProvider } from '../model/surface';
 import { DECODED_TABLE_COLUMNS, DecodedInstructionCard } from '../ui/DecodedInstructionCard';
 
-vi.mock('@/app/components/common/Address', () => ({
-    Address: ({ pubkey, fallbackText }: { pubkey: PublicKey; fallbackText?: string }) => (
-        <div>{fallbackText ?? pubkey.toBase58()}</div>
-    ),
-}));
+vi.mock('@/app/components/common/Address', () => import('@/app/__tests__/address-stub'));
 
 const STUB_SURFACE: InstructionSurface = {
     Card: () => undefined,
@@ -33,7 +28,9 @@ describe('DecodedInstructionCard', () => {
     it('should span the Program row across the decoded table and show the program name', () => {
         renderCard({ programName: 'Counter' });
 
-        const [label, value] = within(screen.getAllByRole('row')[0]).getAllByRole('cell');
+        const [programRow] = screen.getAllByRole('row');
+        assert.isDefined(programRow);
+        const [label, value] = within(programRow).getAllByRole('cell');
         expect(label).toHaveTextContent('Program');
         expect(value).toHaveAttribute('colspan', String(DECODED_TABLE_COLUMNS - 1));
         expect(value).toHaveTextContent('Counter');

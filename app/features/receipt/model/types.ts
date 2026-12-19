@@ -1,49 +1,54 @@
-import type { ParsedInstruction, PartiallyDecodedInstruction } from '@solana/web3.js';
+import type { TokenAmount, TransactionTokenBalance } from '@entities/token-amount';
+import type { MemoDisplayText } from '@entities/transaction-data';
+import type { TransactionInstructionSource, TransferCandidate } from '@entities/transfer-instruction';
+import type { RpcParsedInstruction } from '@explorer/parsers/transaction';
+import type { Address } from '@solana/kit';
 
-export type Transfer = {
-    receiver: string;
-    sender: string;
-    total: number;
+/** The parts of a transaction that a receipt reads. */
+export type ReceiptSourceData = TransactionInstructionSource & {
+    /** Indexed by `TransactionTokenBalance.accountIndex`. */
+    accountAddresses: readonly Address[];
+    blockTime: number | undefined;
+    /** In lamports. */
+    fee: number | undefined;
+    memo: MemoDisplayText | undefined;
+    postTokenBalances: readonly TransactionTokenBalance[];
 };
 
-export type BaseReceipt = {
+export type Transfer<Total> = {
+    receiver: string;
+    sender: string;
+    total: Total;
+};
+
+export type BaseReceipt<Total> = {
     sender: string;
     receiver: string;
     date: number;
     fee: number;
-    total: number;
-    memo?: string | undefined;
+    total: Total;
+    memo?: MemoDisplayText | undefined;
+    transfers?: Transfer<Total>[] | undefined;
 };
 
-export type ReceiptSol = BaseReceipt & {
+/** `total` is in lamports. */
+export type ReceiptSol = BaseReceipt<number> & {
     type: 'sol';
-    transfers?: Transfer[];
 };
 
-export type ReceiptToken = BaseReceipt & {
+export type ReceiptToken = BaseReceipt<TokenAmount> & {
     type: 'token';
     mint: string | undefined;
     symbol: string | undefined;
     logoURI: string | undefined;
-    transfers?: Transfer[];
 };
 
 export type Receipt = ReceiptSol | ReceiptToken;
-
-export function isSolReceipt(receipt: Receipt): receipt is ReceiptSol {
-    return receipt.type === 'sol';
-}
 
 export function isTokenReceipt(receipt: Receipt): receipt is ReceiptToken {
     return receipt.type === 'token';
 }
 
-export function hasTransfers(receipt: Receipt): receipt is Receipt & { transfers: Transfer[] } {
-    return Boolean(receipt.transfers?.length);
-}
-
-export function isParsedInstruction(
-    instruction: ParsedInstruction | PartiallyDecodedInstruction,
-): instruction is ParsedInstruction {
+export function isParsedInstruction(instruction: TransferCandidate): instruction is RpcParsedInstruction {
     return 'parsed' in instruction;
 }

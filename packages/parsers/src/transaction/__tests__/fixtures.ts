@@ -7,6 +7,7 @@ import {
     type CompiledTransactionMessageWithLifetime,
     compileTransactionMessage,
     createTransactionMessage,
+    getBase16Encoder,
     getBase58Decoder,
     getBase58Encoder,
     getBase64Decoder,
@@ -16,29 +17,117 @@ import {
     pipe,
     setTransactionMessageFeePayer,
     setTransactionMessageLifetimeUsingBlockhash,
+    signature,
     type SignatureBytes,
     type Transaction,
     TRANSACTION_CONFIG_COMPUTE_UNIT_LIMIT_BIT_MASK,
     type V0CompiledTransactionMessage,
 } from '@solana/kit';
 import { getSetComputeUnitLimitInstruction } from '@solana-program/compute-budget';
+import { assert } from 'vitest';
 
 import { gen } from '../../__tests__/gen.js';
+import { SIGNATURE_SCHEME } from '../constants.js';
 import { fromCompiledMessage } from '../parse.js';
-import type { ParsedTransaction, RpcJsonParsedTransaction, RpcJsonTransaction, TransactionVersion } from '../types.js';
+import type {
+    CompiledMessage,
+    ParsedTransaction,
+    RawInstruction,
+    RpcJsonParsedTransaction,
+    RpcJsonTransaction,
+    RpcTransactionConfig,
+    RpcWireTransaction,
+    TransactionVersion,
+    TypedSignature,
+} from '../types.js';
 
 const BLOCKHASH = { blockhash: blockhash(gen.blockhash(7)), lastValidBlockHeight: 100n } as const;
 const FEE_PAYER = gen.address(1);
 const PROGRAM_ADDRESS = gen.address(2);
+const SECOND_SIGNER = gen.address(3);
 const LOOKUP_TABLE_ADDRESS = gen.address(9);
 const LOOKUP_TABLE_LOADED_ADDRESS = gen.address(10);
-export const INSTRUCTION_DATA = new Uint8Array([1, 2, 3]);
+export const INSTRUCTION_DATA: Uint8Array = new Uint8Array([1, 2, 3]);
 const INSTRUCTION_DATA_BASE58 = 'Ldp';
+const RPC_TRANSACTION_CONFIG_WITHOUT_LIMITS: RpcTransactionConfig = {
+    computeUnitLimit: null,
+    heapSize: null,
+    loadedAccountsDataSizeLimit: null,
+    priorityFee: null,
+};
 
-type CompiledMessageFixture = CompiledTransactionMessage & CompiledTransactionMessageWithLifetime;
-type MessageFixture = { compiled: CompiledMessageFixture; messageBytes: Uint8Array };
+type MessageFixture = { compiled: CompiledMessage; messageBytes: Uint8Array };
+type KitTransactionVersion = Exclude<TransactionVersion, 2>;
 
-function compiledMessageFor(version: TransactionVersion): CompiledMessageFixture {
+const ML_DSA_44_BUMP = 254;
+const ML_DSA_44_PUBLIC_KEY = new Uint8Array(1312).fill(7);
+const ML_DSA_44_SIGNATURE_BYTES = new Uint8Array(2420).fill(8);
+
+export const ML_DSA_44_SIGNATURE: TypedSignature = {
+    bump: ML_DSA_44_BUMP,
+    mlDsaPublicKey: ML_DSA_44_PUBLIC_KEY,
+    scheme: SIGNATURE_SCHEME.mlDsa44,
+    signature: ML_DSA_44_SIGNATURE_BYTES,
+};
+
+export function mlDsa44Entry(scheme = 0x01): Uint8Array {
+    return new Uint8Array([scheme, ML_DSA_44_BUMP, ...ML_DSA_44_PUBLIC_KEY, ...ML_DSA_44_SIGNATURE_BYTES]);
+}
+
+export function mlDsa44EntryBase58(): string {
+    return getBase58Decoder().decode(mlDsa44Entry());
+}
+
+export const ED25519_SIGNATURE: TypedSignature = {
+    scheme: SIGNATURE_SCHEME.ed25519,
+    signature: signature(gen.signature(1)),
+};
+
+export function ed25519Entry(): Uint8Array {
+    return new Uint8Array([0x00, ...getBase58Encoder().encode(gen.signature(1))]);
+}
+
+/** The v2 message of `test_txid_message_vectors`, blueshift-gg/solana-sdk at 8259fec, `message/src/versions/mod.rs`. */
+const REFERENCE_V2_MESSAGE_HEX =
+    '820100010400000004040404040404040404040404040404040404040404040404040404040404040103010101010101010101' +
+    '010101010101010101010101010101010101010101010102020202020202020202020202020202020202020202020202020202' +
+    '02020202030303030303030303030303030303030303030303030303030303030303030310270000020203000001010203';
+
+export const REFERENCE_V2_TRANSACTION_ID = 'd5fbdabcd1c7d623af43ddc21cf404e3e3ea62459c2520de5448ae318e5dac9f';
+
+/** Base58 of the reference ID followed by 32 bytes of 0xff, as `txid::index_key` builds it. */
+export const REFERENCE_V2_INDEX_KEY =
+    '5H8wPRzMihJgA75nrxRTgQrSXLYvRQF2uKCTAaF3rqSCLHyhULyskN3PQ2BRxzUdWYxvHv7TMdHBXvdBhGTjpDUz';
+
+export function referenceV2Message(): Uint8Array {
+    return new Uint8Array(getBase16Encoder().encode(REFERENCE_V2_MESSAGE_HEX));
+}
+
+export function twoSignerV2Message(): Uint8Array {
+    const bytes = encode(
+        compile(1, [
+            {
+                accounts: [
+                    { address: FEE_PAYER, role: AccountRole.WRITABLE_SIGNER },
+                    { address: SECOND_SIGNER, role: AccountRole.READONLY_SIGNER },
+                ],
+                data: INSTRUCTION_DATA,
+                programAddress: PROGRAM_ADDRESS,
+            },
+        ]),
+    );
+    bytes[0] = 0x82;
+    return bytes;
+}
+
+export function v2WireBytes(
+    entries: readonly Uint8Array[] = [ed25519Entry()],
+    messageBytes: Uint8Array = referenceV2Message(),
+): Uint8Array {
+    return new Uint8Array([...messageBytes, ...entries.flatMap(entry => [...entry])]);
+}
+
+function compiledMessageFor(version: KitTransactionVersion): CompiledMessage {
     const instruction: Instruction = { data: INSTRUCTION_DATA, programAddress: PROGRAM_ADDRESS };
     if (version !== 1) return compile(version, [instruction]);
 
@@ -47,7 +136,7 @@ function compiledMessageFor(version: TransactionVersion): CompiledMessageFixture
     ]);
 }
 
-function compile(version: TransactionVersion, instructions: readonly Instruction[]): CompiledMessageFixture {
+function compile(version: KitTransactionVersion, instructions: readonly Instruction[]): CompiledMessage {
     return compileTransactionMessage(
         pipe(
             createTransactionMessage({ version }),
@@ -83,15 +172,19 @@ export function v0CompiledWithLookupTable(): MessageFixture & { loadedAddress: A
 }
 
 /** The fee payer at index 0 and again as a readonly key at index 2, with one instruction naming both. */
-export function compiledWithDuplicateFeePayer(version: TransactionVersion): CompiledMessageFixture {
+export function compiledWithDuplicateFeePayer(version: KitTransactionVersion): CompiledMessage {
     const compiled = compiledMessageFor(version);
     const [feePayer, program] = compiled.staticAccounts;
+    assert.isDefined(feePayer);
+    assert.isDefined(program);
     const header = { ...compiled.header, numReadonlyNonSignerAccounts: 2 };
     const staticAccounts = [feePayer, program, feePayer];
 
     if (compiled.version === 1) {
         const [instructionHeader] = compiled.instructionHeaders;
         const [instructionPayload] = compiled.instructionPayloads;
+        assert.isDefined(instructionHeader);
+        assert.isDefined(instructionPayload);
         return {
             ...compiled,
             header,
@@ -106,7 +199,7 @@ export function compiledWithDuplicateFeePayer(version: TransactionVersion): Comp
 
 /** A v0 message whose lookup table loads the fee payer again, with one instruction naming both copies. */
 export function v0CompiledWithFeePayerInLUT(): {
-    compiled: CompiledMessageFixture;
+    compiled: CompiledMessage;
     loadedAddresses: { readonly: Address[]; writable: Address[] };
     lookupTableAddress: Address;
 } {
@@ -142,7 +235,7 @@ export function transactionWithSigners(version: 'legacy' | 0, numSigners: number
     return withMessageBytes(version === 0 ? { ...base, addressTableLookups: [], version } : { ...base, version });
 }
 
-export function legacyTransactionWithHeader(header: Partial<CompiledMessageFixture['header']>): MessageFixture {
+export function legacyTransactionWithHeader(header: Partial<CompiledMessage['header']>): MessageFixture {
     const base = compiledMessageFor('legacy');
     const compiled = { ...base, header: { ...base.header, ...header } };
 
@@ -158,20 +251,25 @@ function encode(compiled: CompiledTransactionMessage): Uint8Array {
     return new Uint8Array(getCompiledTransactionMessageEncoder().encode(compiled));
 }
 
-function withMessageBytes(compiled: CompiledMessageFixture): MessageFixture {
+function withMessageBytes(compiled: CompiledMessage): MessageFixture {
     return { compiled, messageBytes: encode(compiled) };
 }
 
-function transactionFixture(version: TransactionVersion) {
+type TransactionFixture = (() => ParsedTransaction<RawInstruction>) & {
+    compiled: () => CompiledMessage;
+    messageBytes: () => Uint8Array;
+};
+
+function transactionFixture(version: KitTransactionVersion): TransactionFixture {
     return Object.assign(() => fromCompiledMessage(compiledMessageFor(version)), {
         compiled: () => compiledMessageFor(version),
         messageBytes: () => encode(compiledMessageFor(version)),
     });
 }
 
-export const legacyTransaction = transactionFixture('legacy');
-export const v0Transaction = transactionFixture(0);
-export const v1Transaction = transactionFixture(1);
+export const legacyTransaction: TransactionFixture = transactionFixture('legacy');
+export const v0Transaction: TransactionFixture = transactionFixture(0);
+export const v1Transaction: TransactionFixture = transactionFixture(1);
 
 type V1Config = {
     configMask: number;
@@ -179,7 +277,7 @@ type V1Config = {
 };
 
 /** Overrides a compiled v1 message's config, so a spec can express any mask. */
-export function v1CompiledWithConfig(overrides: V1Config): CompiledMessageFixture {
+export function v1CompiledWithConfig(overrides: V1Config): CompiledMessage {
     return { ...compiledMessageFor(1), ...overrides };
 }
 
@@ -195,15 +293,16 @@ export function v1MessageBytesWithHalfSetPriorityFeeMask(): Uint8Array {
 }
 
 /** `undefined` produces a v1 message with no config at all, for the absent-limit fallback case. */
-export function v1TransactionWithConfig(overrides: { computeUnitLimit: number } | undefined): ParsedTransaction {
-    if (!overrides) return fromCompiledMessage(v1CompiledWithConfig({ configMask: 0, configValues: [] }));
-
-    return fromCompiledMessage(v1CompiledWithConfig(computeUnitLimitConfig(overrides.computeUnitLimit)));
+export function v1TransactionWithConfig(
+    overrides: { computeUnitLimit: number } | undefined,
+): Extract<ParsedTransaction, { version: 1 }> {
+    const config = overrides ? computeUnitLimitConfig(overrides.computeUnitLimit) : { configMask: 0, configValues: [] };
+    return fromCompiledMessage(v1CompiledWithConfig(config)) as Extract<ParsedTransaction, { version: 1 }>;
 }
 
 /** A transaction built from bare instructions. */
 export function transactionWithInstructions(
-    version: TransactionVersion,
+    version: KitTransactionVersion,
     instructions: readonly Instruction[],
 ): ParsedTransaction {
     return fromCompiledMessage(compile(version, instructions));
@@ -233,12 +332,20 @@ export function jsonResponse(version: TransactionVersion = 1): {
     transaction: RpcJsonTransaction;
     version: TransactionVersion;
 } {
-    const compiled = compiledMessageFor(version);
+    const compiled = compiledMessageFor(version === 2 ? 1 : version);
     const [feePayer, program] = compiled.staticAccounts;
-    const accounts =
-        compiled.version === 1
-            ? [...compiled.instructionPayloads[0].instructionAccountIndices]
-            : [...(compiled.instructions[0].accountIndices ?? [])];
+    assert.isDefined(feePayer);
+    assert.isDefined(program);
+    let accounts: number[];
+    if (compiled.version === 1) {
+        const [instructionPayload] = compiled.instructionPayloads;
+        assert.isDefined(instructionPayload);
+        accounts = [...instructionPayload.instructionAccountIndices];
+    } else {
+        const [instruction] = compiled.instructions;
+        assert.isDefined(instruction);
+        accounts = [...(instruction.accountIndices ?? [])];
+    }
 
     return {
         transaction: {
@@ -251,6 +358,7 @@ export function jsonResponse(version: TransactionVersion = 1): {
                 },
                 instructions: [{ accounts, data: INSTRUCTION_DATA_BASE58, programIdIndex: 1 }],
                 recentBlockhash: compiled.lifetimeToken,
+                ...(compiled.version === 1 && { transactionConfig: RPC_TRANSACTION_CONFIG_WITHOUT_LIMITS }),
             },
             signatures: [gen.signature(1)],
         },
@@ -263,8 +371,10 @@ export function jsonParsedResponse(version: TransactionVersion = 1): {
     transaction: RpcJsonParsedTransaction;
     version: TransactionVersion;
 } {
-    const compiled = compiledMessageFor(version);
+    const compiled = compiledMessageFor(version === 2 ? 1 : version);
     const [feePayer, program] = compiled.staticAccounts;
+    assert.isDefined(feePayer);
+    assert.isDefined(program);
 
     return {
         transaction: {
@@ -275,6 +385,7 @@ export function jsonParsedResponse(version: TransactionVersion = 1): {
                 ],
                 instructions: [{ accounts: [], data: INSTRUCTION_DATA_BASE58, programId: program }],
                 recentBlockhash: compiled.lifetimeToken,
+                ...(compiled.version === 1 && { transactionConfig: RPC_TRANSACTION_CONFIG_WITHOUT_LIMITS }),
             },
             signatures: [gen.signature(1)],
         },
@@ -283,23 +394,26 @@ export function jsonParsedResponse(version: TransactionVersion = 1): {
 }
 
 /** What the RPC serves under `base64` and `base58`: the full wire transaction, message plus signatures. */
-export function wireResponse(version: TransactionVersion = 1, encoding: 'base58' | 'base64' = 'base64') {
+export function wireResponse(
+    version: KitTransactionVersion = 1,
+    encoding: 'base58' | 'base64' = 'base64',
+): WireResponse {
     return toWireResponse(version, signedByFeePayer(), encoding);
 }
 
 /** The same transaction with no signature filled in, which the wire carries as 64 zero bytes. */
-export function unsignedWireResponse(version: TransactionVersion = 1) {
+export function unsignedWireResponse(version: KitTransactionVersion = 1): WireResponse {
     // eslint-disable-next-line unicorn/no-null -- kit encodes a null signature as an empty slot
     return toWireResponse(version, { [FEE_PAYER]: null }, 'base64');
 }
 
 /** The signed wire bytes behind `wireResponse`, for a spec that corrupts them. */
-export function wireBytes(version: TransactionVersion): Uint8Array {
+export function wireBytes(version: KitTransactionVersion): Uint8Array {
     return toWireBytes(version, signedByFeePayer());
 }
 
 /** A `base64` response that reports no version, so the bytes alone decide it. */
-export function base64WireResponse(bytes: Uint8Array) {
+export function base64WireResponse(bytes: Uint8Array): { transaction: RpcWireTransaction } {
     return { transaction: [getBase64Decoder().decode(bytes), 'base64'] as const };
 }
 
@@ -307,17 +421,19 @@ function signedByFeePayer(): Transaction['signatures'] {
     return { [FEE_PAYER]: getBase58Encoder().encode(gen.signature(1)) as SignatureBytes };
 }
 
-function toWireBytes(version: TransactionVersion, signatures: Transaction['signatures']): Uint8Array {
+function toWireBytes(version: KitTransactionVersion, signatures: Transaction['signatures']): Uint8Array {
     const messageBytes = encode(compiledMessageFor(version)) as unknown as Transaction['messageBytes'];
 
     return new Uint8Array(getTransactionEncoder().encode({ messageBytes, signatures }));
 }
 
+type WireResponse = { transaction: RpcWireTransaction; version: TransactionVersion };
+
 function toWireResponse(
-    version: TransactionVersion,
+    version: KitTransactionVersion,
     signatures: Transaction['signatures'],
     encoding: 'base58' | 'base64',
-) {
+): WireResponse {
     const decoder = encoding === 'base64' ? getBase64Decoder() : getBase58Decoder();
 
     return { transaction: [decoder.decode(toWireBytes(version, signatures)), encoding] as const, version };

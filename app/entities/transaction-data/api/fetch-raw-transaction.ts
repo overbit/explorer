@@ -1,38 +1,37 @@
 import {
-    createSolanaRpc,
-    decodeTransactionFromRpcResponse,
-    getBase58Decoder,
-    getTransactionSize,
-    MAX_SUPPORTED_TRANSACTION_VERSION,
-    signature as createSignature,
-    type Transaction,
-} from '@solana/kit';
+    decodeWireTransaction,
+    fromRpcTransaction,
+    MAX_PARSED_TRANSACTION_VERSION,
+    toTransactionIndexKey,
+    toV1MessageBytes,
+} from '@explorer/parsers/transaction';
+import { createSolanaRpc, type MAX_SUPPORTED_TRANSACTION_VERSION } from '@solana/kit';
 import { type DecompileArgs, type Finality, PublicKey, TransactionMessage, VersionedMessage } from '@solana/web3.js';
 
-import { readV1TransactionConfig } from '@/app/shared/lib/v1-message-bridge';
+import { fromBase64 } from '@/app/shared/lib/bytes';
+import { Logger } from '@/app/shared/lib/logger';
 
 import type { RawTransaction } from '../model/types';
 
 /**
- * Fetches a transaction's wire bytes and metadata for the inspector and the download button.
+ * Fetches the raw bytes of a transaction and parses them.
  *
  * `base64` encoding rather than `json` so the bytes are the ones the network holds: they are what
- * the download button writes, and the only representation a v1 transaction has here — web3.js
- * `VersionedMessage` tops out at v0, so `message` and `transaction` are populated for legacy and
- * v0 only.
+ * the download button writes.
  */
 export async function fetchRawTransaction(
     url: string,
     signature: string,
-    { abortSignal, commitment = 'confirmed' }: { abortSignal?: AbortSignal; commitment?: Finality } = {},
+    { abortSignal, commitment = 'confirmed' }: { abortSignal?: AbortSignal; commitment?: Finality | undefined } = {},
 ): Promise<RawTransaction | null> {
     const response = await createSolanaRpc(url)
-        .getTransaction(createSignature(signature), {
+        .getTransaction(toTransactionIndexKey(signature), {
             commitment,
             encoding: 'base64',
-            maxSupportedTransactionVersion: MAX_SUPPORTED_TRANSACTION_VERSION,
+            // kit 8.6.0 types maxSupportedTransactionVersion without v2, which the RPC accepts
+            maxSupportedTransactionVersion: MAX_PARSED_TRANSACTION_VERSION as typeof MAX_SUPPORTED_TRANSACTION_VERSION,
         })
-        .send({ abortSignal });
+        .send({ ...(abortSignal !== undefined && { abortSignal }) });
 
     if (response === null) {
         // The cache providers distinguish "fetched, not found" from "not fetched yet" by null vs undefined.
@@ -40,11 +39,10 @@ export async function fetchRawTransaction(
         return null;
     }
 
-    const { compiledMessage, transaction } = decodeTransactionFromRpcResponse(response);
-    // The decoded message bytes are a view over the response buffer; copy so callers own theirs.
-    const messageBytes = new Uint8Array(transaction.messageBytes);
-    const signatures = toBase58Signatures(transaction.signatures);
+    const wireBytes = fromBase64(response.transaction[0]);
+    const { messageBytes, version } = decodeWireTransaction(wireBytes);
     const meta = response.meta;
+    const parsedTransaction = fromRpcTransaction(response);
 
     const base = {
         blockTime: response.blockTime === null ? undefined : Number(response.blockTime),
@@ -60,41 +58,31 @@ export async function fetchRawTransaction(
                               programIdIndex,
                           })),
                       })) ?? undefined,
+                  loadedAddresses: meta.loadedAddresses && {
+                      readonly: [...meta.loadedAddresses.readonly],
+                      writable: [...meta.loadedAddresses.writable],
+                  },
                   postBalances: meta.postBalances.map(Number),
                   preBalances: meta.preBalances.map(Number),
               }
             : undefined,
-        serializedSize: getTransactionSize(transaction),
-        signatures,
+        parsedTransaction,
+        serializedSize: wireBytes.length,
         slot: Number(response.slot),
     };
 
-    if (compiledMessage.version === 1) {
-        return {
-            ...base,
-            transactionConfig: readV1TransactionConfig(compiledMessage, { module: '[transaction-data]', signature }),
-            version: 1,
-        };
+    try {
+        // web3.js reads versions up to 1, and a v2 message has the v1 layout.
+        const web3MessageBytes = version === 2 ? toV1MessageBytes(messageBytes) : messageBytes;
+        return { ...base, ...decodeWithWeb3(web3MessageBytes, meta?.loadedAddresses) };
+    } catch (error) {
+        // kit and the transaction parser accepted these bytes, so a throw here means web3.js disagrees with them
+        Logger.error(new Error('web3.js could not decode the transaction message', { cause: error }), {
+            sentry: 'always',
+            sentryExtras: { signature },
+        });
+        throw error;
     }
-
-    return {
-        ...base,
-        ...decodeWithWeb3(messageBytes, meta?.loadedAddresses),
-        version: compiledMessage.version,
-    };
-}
-
-/**
- * Renders a transaction's signatures in signer order.
- *
- * The map is insertion-ordered, matching the message's signer order. A signer slot that has not
- * been signed holds no bytes at all, which consumers render as missing rather than as a signature
- * that fails to verify.
- */
-function toBase58Signatures(signatures: Transaction['signatures']): (string | undefined)[] {
-    const base58Decoder = getBase58Decoder();
-
-    return Object.values(signatures).map(signature => (signature ? base58Decoder.decode(signature) : undefined));
 }
 
 type RpcLoadedAddresses = Readonly<{ readonly: readonly string[]; writable: readonly string[] }>;

@@ -1,3 +1,5 @@
+import { SolBalance } from '@components/common/SolBalance';
+import { formatUiAmount } from '@entities/token-amount';
 import {
     ADDRESS_LOOKUP_TABLE_PROGRAM_LABEL,
     isParsedAccountProgram,
@@ -5,22 +7,23 @@ import {
     STAKE_PROGRAM_LABEL,
     VOTE_PROGRAM_LABEL,
 } from '@explorer/parsers';
-import { VoteAccount } from '@features/vote/lib/validators'; // deep import on purpose: this section only needs the account schema, not the vote UI the barrel re-exports
+import type { VoteAccount } from '@features/vote/lib/validators'; // deep import on purpose: this section only needs the account schema, not the vote UI the barrel re-exports
 import {
     isTokenProgramData,
     isUpgradeableLoaderAccountData,
-    ParsedData,
-    StakeProgramData,
-    UpgradeableLoaderAccountData,
+    type ParsedData,
+    type StakeProgramData,
+    type UpgradeableLoaderAccountData,
 } from '@providers/accounts';
-import { ParsedAddressLookupTableAccount } from '@validators/accounts/address-lookup-table';
-import { NonceAccount } from '@validators/accounts/nonce';
+import type { ParsedAddressLookupTableAccount } from '@validators/accounts/address-lookup-table';
+import type { NonceAccount } from '@validators/accounts/nonce';
 import { MintAccountInfo, MultisigAccountInfo, TokenAccountInfo } from '@validators/accounts/token';
-import { ProgramAccountInfo } from '@validators/accounts/upgradeable-program';
+import type { ProgramAccountInfo } from '@validators/accounts/upgradeable-program';
 import { capitalCase } from 'change-case';
-import React from 'react';
+import { create } from 'superstruct';
 
 import { StatusBadge } from '@/app/components/account/TokenAccountSection';
+import { Logger } from '@/app/shared/lib/logger';
 
 import { AddressRow, DetailRow } from './AccountExpandedLayout';
 
@@ -31,18 +34,26 @@ export function TokenAccountSection({ info }: { info: TokenAccountInfo }) {
         <>
             <AddressRow label="Mint" value={info.mint} />
             <AddressRow label="Owner" value={info.owner} />
-            <DetailRow label="Token Balance">{info.tokenAmount.uiAmountString}</DetailRow>
+            <DetailRow label="Token Balance">{formatUiAmount(info.tokenAmount.uiAmountString)}</DetailRow>
             {/* "active" = account can transfer tokens; "inactive" = frozen by the mint's freeze authority */}
             <DetailRow label="Status">
                 <StatusBadge status={info.state} />
             </DetailRow>
             {info.isNative && <DetailRow label="Native Wrapped SOL">Yes</DetailRow>}
             {info.rentExemptReserve && (
-                <DetailRow label="Rent-Exempt Reserve">{info.rentExemptReserve.uiAmountString}</DetailRow>
+                <DetailRow label="Rent-Exempt Reserve">
+                    <SolBalance lamports={info.rentExemptReserve.amount} />
+                </DetailRow>
             )}
             <AddressRow label="Delegate" value={info.delegate} />
             {info.delegatedAmount && (
-                <DetailRow label="Delegated Amount">{info.delegatedAmount.uiAmountString}</DetailRow>
+                <DetailRow label="Delegated Amount">
+                    {info.isNative ? (
+                        <SolBalance lamports={info.delegatedAmount.amount} />
+                    ) : (
+                        formatUiAmount(info.delegatedAmount.uiAmountString)
+                    )}
+                </DetailRow>
             )}
             <AddressRow label="Close Authority" value={info.closeAuthority} />
         </>
@@ -156,7 +167,7 @@ export function VoteAccountSection({ account }: { account: VoteAccount }) {
             <AddressRow label="Node Pubkey" value={info.nodePubkey} />
             <AddressRow label="Authorized Withdrawer" value={info.authorizedWithdrawer} />
             <DetailRow label="Commission">{info.commission}%</DetailRow>
-            {info.authorizedVoters.length > 0 && (
+            {info.authorizedVoters[0] && (
                 <AddressRow label="Authorized Voter" value={info.authorizedVoters[0].authorizedVoter} />
             )}
         </>
@@ -194,14 +205,18 @@ export function AddressLookupTableSection({ account }: { account: ParsedAddressL
 export function ParsedSection({ parsed }: { parsed: ParsedData }) {
     if (isTokenProgramData(parsed)) {
         const account = parsed.parsed;
-        if (account.type === 'account') {
-            return <TokenAccountSection info={account.info as TokenAccountInfo} />;
-        }
-        if (account.type === 'mint') {
-            return <MintAccountSection info={account.info as MintAccountInfo} />;
-        }
-        if (account.type === 'multisig') {
-            return <MultisigAccountSection info={account.info as MultisigAccountInfo} />;
+        try {
+            if (account.type === 'account') {
+                return <TokenAccountSection info={create(account.info, TokenAccountInfo)} />;
+            }
+            if (account.type === 'mint') {
+                return <MintAccountSection info={create(account.info, MintAccountInfo)} />;
+            }
+            if (account.type === 'multisig') {
+                return <MultisigAccountSection info={create(account.info, MultisigAccountInfo)} />;
+            }
+        } catch (error) {
+            Logger.error(error);
         }
         return undefined;
     }

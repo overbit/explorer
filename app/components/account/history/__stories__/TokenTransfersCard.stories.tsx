@@ -1,4 +1,4 @@
-import { nextjsParameters, withCluster, withTokenInfoBatch } from '@storybook-config/decorators';
+import { withCluster } from '@storybook-config/decorators';
 import type { Meta, StoryObj } from '@storybook-config/types';
 
 import { BaseTokenTransfersCard } from '../BaseTokenTransfersCard';
@@ -15,9 +15,8 @@ const meta = {
         transactionCount: 0,
     },
     component: BaseTokenTransfersCard,
-    decorators: [withCluster, withTokenInfoBatch],
+    decorators: [withCluster],
     parameters: {
-        ...nextjsParameters,
         docs: {
             description: {
                 component: [
@@ -69,8 +68,8 @@ export const ScaledUiAmount: Story = {
     args: {
         rows: [
             transferRow(1, {
-                amount: '2500',
-                rawAmount: '1,250.000000',
+                amount: '2,500',
+                rawAmount: { amount: 1_250_000_000n, decimals: 6 },
                 scaledUiAmountMultiplier: { multiplier: '2', status: 'known' },
             }),
         ],

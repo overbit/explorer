@@ -70,7 +70,7 @@ describe('BaseCUProfilingCard', () => {
         it('should carry the positional label when nothing named the instruction', () => {
             render(<BaseCUProfilingCard instructions={[cuData({ computeUnits: 150 })]} />);
 
-            expect(datasets()[0].label).toBe('Instruction #1');
+            expect(datasets()[0]?.label).toBe('Instruction #1');
         });
     });
 
@@ -90,6 +90,12 @@ describe('BaseCUProfilingCard', () => {
             render(<BaseCUProfilingCard instructions={transferAndComputeBudget()} />);
 
             expect(xAxisMax()).toBe(255);
+        });
+
+        it('should leave the axis end unset when no row and no total has a figure', () => {
+            render(<BaseCUProfilingCard instructions={[cuData({ computeUnits: undefined })]} />);
+
+            expect(xAxisMax()).toBeUndefined();
         });
     });
 
@@ -159,7 +165,7 @@ function datasets(): ChartData<'bar'>['datasets'] {
 function xAxisMax(): unknown {
     const props = Bar.mock.calls.at(-1)?.[0] as { options: ChartOptions<'bar'> } | undefined;
     if (!props) throw new Error('BaseCUProfilingCard rendered no chart');
-    return props.options.scales?.x?.max;
+    return props.options.scales?.['x']?.max;
 }
 
 /**

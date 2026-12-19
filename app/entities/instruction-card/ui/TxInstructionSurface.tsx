@@ -1,11 +1,10 @@
 'use client';
 
-import { FetchStatus } from '@providers/cache';
 import { useFetchRawTransaction, useRawTransactionDetails } from '@providers/transactions/raw';
 import type { TransactionSignature } from '@solana/web3.js';
 import React from 'react';
 
-import type { RawInstructions } from '../model/raw-source';
+import { rawInstructionsOf } from '../model/raw-source';
 import type { InstructionSurface } from '../model/surface';
 import { InstructionSurfaceProvider } from '../model/surface';
 
@@ -27,11 +26,8 @@ export function TxInstructionSurface({
 }) {
     const rawDetails = useRawTransactionDetails(signature);
     const fetchRaw = useFetchRawTransaction();
-    const rawInstructions = React.useMemo<RawInstructions>(
-        () =>
-            rawDetails?.status === FetchStatus.Fetched
-                ? { instructions: rawDetails.data?.raw?.transaction?.instructions, status: 'fetched' }
-                : { fetch: () => fetchRaw(signature), status: 'fetchable' },
+    const rawInstructions = React.useMemo(
+        () => rawInstructionsOf(rawDetails, () => fetchRaw(signature)),
         [fetchRaw, rawDetails, signature],
     );
     const surface = React.useMemo<InstructionSurface>(

@@ -1,11 +1,12 @@
+import { ChainId } from '@entities/chain-id';
+import { getTokenInfosSwrKey } from '@entities/token-info';
 import { PublicKey } from '@solana/web3.js';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { Cluster } from '@utils/cluster';
-import { getFullTokenInfoSwrKey } from '@utils/token-info';
-import { SWRConfig } from 'swr';
 import useSWRImmutable from 'swr/immutable';
 import { describe, expect, it, vi } from 'vitest';
 
+import { settleRetries, swrWrapper } from '@/app/__tests__/swr-hook';
 import { accountRefreshKey } from '@/app/shared/lib/account-refresh-key';
 
 import { rawAccountDataKey } from '../use-raw-account-data';
@@ -21,7 +22,7 @@ vi.mock('@providers/cluster', () => ({
 
 describe('useRefreshAccount', () => {
     it.each([
-        ['full token info', getFullTokenInfoSwrKey(MINT.toBase58(), Cluster.Custom, MOCK_URL, MOCK_GENESIS_HASH)],
+        ['token info', tokenInfosKey([MINT])],
         ['raw account data', rawAccountDataKey(MOCK_URL, MINT.toBase58())],
     ])('should refetch the %s of the account', async (_, key) => {
         const fetcher = await refreshWith(key);
@@ -32,13 +33,14 @@ describe('useRefreshAccount', () => {
     it.each([
         ['a key outside the refresh keys', ['nftoken-collection-nfts', MOCK_URL, MINT.toBase58()]],
         ['a refresh key of another account', rawAccountDataKey(MOCK_URL, OTHER.toBase58())],
+        ['the token info of a list that holds the account', tokenInfosKey([MINT, OTHER])],
         [
             'a refresh key of another cluster',
             accountRefreshKey('https://api.devnet.solana.com', MINT.toBase58(), 'raw'),
         ],
     ])('should not refetch %s', async (_, key) => {
         const fetcher = await refreshWith(key);
-        await act(() => new Promise(resolve => setTimeout(resolve, 50)));
+        await act(() => settleRetries());
 
         expect(fetcher).toHaveBeenCalledTimes(1);
     });
@@ -51,7 +53,7 @@ async function refreshWith(key: readonly unknown[]) {
             useSWRImmutable(key, fetcher);
             return useRefreshAccount();
         },
-        { wrapper },
+        { wrapper: swrWrapper() },
     );
     await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
 
@@ -59,9 +61,14 @@ async function refreshWith(key: readonly unknown[]) {
     return fetcher;
 }
 
+function tokenInfosKey(mints: PublicKey[]): ReturnType<typeof getTokenInfosSwrKey> {
+    return getTokenInfosSwrKey({
+        chainId: ChainId.MAINNET,
+        cluster: Cluster.Custom,
+        mints: mints.map(mint => mint.toBase58()),
+        url: MOCK_URL,
+    });
+}
+
 const MINT = new PublicKey('EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v');
 const OTHER = new PublicKey('Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB');
-
-function wrapper({ children }: { children: React.ReactNode }) {
-    return <SWRConfig value={{ provider: () => new Map() }}>{children}</SWRConfig>;
-}

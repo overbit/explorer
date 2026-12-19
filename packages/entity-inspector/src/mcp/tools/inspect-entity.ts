@@ -1,3 +1,8 @@
+import {
+    MissingLoadedAddressesError,
+    MissingTransactionConfigError,
+    UnsupportedTransactionVersionError,
+} from '@explorer/parsers/transaction';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import type { ReadonlyUint8Array } from '@solana/kit';
 
@@ -45,9 +50,12 @@ import {
     internalError,
     invalidArgument,
     type McpToolError,
+    missingLoadedAddresses,
+    missingTransactionConfig,
     notFound,
     sanitizeToolError,
     toToolResult,
+    unsupportedTransactionVersion,
 } from '../errors.js';
 import { inspectEntityInputSchema } from '../schemas.js';
 
@@ -60,7 +68,7 @@ export type InspectEntityDependencies = {
     fetchAsset: RpcClient['fetchAsset'];
     fetchSignatureStatus: RpcClient['fetchSignatureStatus'];
     fetchTransaction: RpcClient['fetchTransaction'];
-    logger?: InspectorLogger;
+    logger?: InspectorLogger | undefined;
     resolveIdlClient?: ResolveIdlClient;
     resolveMultisigReference?: ResolveMultisigReference;
     resolveProgramName?: (address: string) => string | undefined;
@@ -78,7 +86,7 @@ function toSourceUnavailablePayload(kind: 'account' | 'transaction'): Record<str
     };
 }
 
-function toNotFoundPayload(kind: 'account' | 'transaction'): Record<string, unknown> {
+function toKindOnlyPayload(kind: 'account' | 'transaction'): Record<string, unknown> {
     return {
         entity: {
             kind,
@@ -123,7 +131,7 @@ async function resolveAccount(
         if (normalizedAccount === null) {
             return toToolResult({
                 errors: [notFound()],
-                payload: toNotFoundPayload('account'),
+                payload: toKindOnlyPayload('account'),
             });
         }
 
@@ -164,7 +172,7 @@ async function resolveAccount(
         if (finalKind === UNKNOWN_KIND) {
             const decoded = await resolveIdlDecodedData(enrichedAccount, cluster, dependencies);
             if (decoded) {
-                routedPayload.entity = { ...asRecord(routedPayload.entity), decoded };
+                routedPayload['entity'] = { ...asRecord(routedPayload['entity']), decoded };
             }
         }
 
@@ -210,7 +218,7 @@ type ProgramAuthorityContext = {
     // What the verification hash runs over: the verbatim RPC base64 where one exists, or the raw
     // bytes past loader-v4's state header (encoded lazily so a codec throw degrades only that field).
     verificationData: string | ReadonlyUint8Array | null;
-    stateError?: Error;
+    stateError?: Error | undefined;
 };
 
 // v1/v2 programs have no authority; upgradeable ones carry it in programdata; loader-v4 decodes it from its own state header.
@@ -361,7 +369,7 @@ async function resolveTransaction(
         if (transactionContext === null) {
             return toToolResult({
                 errors: [notFound()],
-                payload: toNotFoundPayload('transaction'),
+                payload: toKindOnlyPayload('transaction'),
             });
         }
 
@@ -395,6 +403,27 @@ async function resolveTransaction(
             return toToolResult({
                 errors: [internalError()],
                 payload: toSourceUnavailablePayload('transaction'),
+            });
+        }
+
+        if (error instanceof UnsupportedTransactionVersionError) {
+            return toToolResult({
+                errors: [unsupportedTransactionVersion(error.version)],
+                payload: toKindOnlyPayload('transaction'),
+            });
+        }
+
+        if (error instanceof MissingLoadedAddressesError) {
+            return toToolResult({
+                errors: [missingLoadedAddresses()],
+                payload: toKindOnlyPayload('transaction'),
+            });
+        }
+
+        if (error instanceof MissingTransactionConfigError) {
+            return toToolResult({
+                errors: [missingTransactionConfig()],
+                payload: toKindOnlyPayload('transaction'),
             });
         }
 

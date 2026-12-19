@@ -1,6 +1,6 @@
 import { gen } from '@__fixtures__/gen';
-import { nextjsParameters, withClusterAndAccounts, withTokenInfoBatch } from '@storybook-config/decorators';
-import { INITIAL_VIEWPORTS, withViewportFromGlobal } from '@storybook-config/responsive-decorators';
+import { withClusterAndAccounts } from '@storybook-config/decorators';
+import { withViewportFromGlobal } from '@storybook-config/responsive-decorators';
 import type { Meta, StoryObj } from '@storybook-config/types';
 
 import { AddressWithContext } from '../AddressWithContext';
@@ -8,11 +8,7 @@ import { AddressWithContext } from '../AddressWithContext';
 // Known: switching between Mobile/Tablet variants has a brief lag from viewport addon iframe resize + remount.
 const meta = {
     component: AddressWithContext,
-    decorators: [withClusterAndAccounts, withTokenInfoBatch, withViewportFromGlobal],
-    parameters: {
-        ...nextjsParameters,
-        viewport: { options: INITIAL_VIEWPORTS },
-    },
+    decorators: [withClusterAndAccounts, withViewportFromGlobal],
     tags: ['autodocs', 'test'],
     title: 'Components/Inspector/AddressWithContext@Media',
 } satisfies Meta<typeof AddressWithContext>;

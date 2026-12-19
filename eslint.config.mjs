@@ -68,7 +68,6 @@ const HOOKS_PENDING_CLIENT_ONLY = [
     'app/entities/idl/model/use-program-idl-names.ts',
     'app/entities/idl/model/use-program-idls.ts',
     'app/entities/slot-time/model/use-slot-time.ts',
-    'app/entities/token-info/model/use-token-info.ts',
     'app/entities/transaction-data/model/use-resolved-instruction-names.ts',
     'app/features/cluster-switcher/model/use-cluster-href.ts',
     'app/features/cluster-switcher/model/use-custom-url-draft.ts',
@@ -226,6 +225,7 @@ export default tseslint.config(
                 'error',
                 { prefer: 'type-imports', fixStyle: 'inline-type-imports' },
             ],
+            '@typescript-eslint/no-import-type-side-effects': 'error',
             '@typescript-eslint/no-unused-vars': [
                 'error',
                 {
@@ -623,7 +623,6 @@ export default tseslint.config(
         files: [
             // app/features cross-feature imports
             'app/features/idl/interactive-idl/model/use-mainnet-confirmation.ts',
-            'app/features/instruction-simulation/ui/SimulationCard.tsx',
             'app/features/nftoken/ui/BaseNftokenTile.tsx',
             'app/features/nftoken/ui/NftokenAccountSection.tsx',
             'app/features/stake/ui/StakeAccountSection.tsx',
@@ -645,9 +644,11 @@ export default tseslint.config(
 
     // - Restrict @sentry/nextjs imports in app code
     // - Disable Jest — this project uses Vitest
+    // - Keep the Squads multisig API URL out of client code
     {
         files: ['app/**/*.[jt]s?(x)'],
-        ignores: ['app/shared/lib/sentry/**', 'app/shared/lib/logger.ts'],
+        // Each ignored file is where its restricted import belongs: Sentry in the logger, the Squads URL in its proxy route.
+        ignores: ['app/shared/lib/sentry/**', 'app/shared/lib/logger.ts', 'app/api/squads-vault-check/*/route.ts'],
         rules: {
             'no-restricted-imports': [
                 'error',
@@ -661,6 +662,11 @@ export default tseslint.config(
                         {
                             name: 'jest',
                             message: 'This project uses Vitest. Import from `vitest` instead.',
+                        },
+                        {
+                            name: '@explorer/decoder-squads/multisig-endpoint',
+                            message:
+                                'Holds the Squads multisig API URL. Call /api/squads-vault-check/[address] instead, so the CDN caches each answer for all browsers.',
                         },
                     ],
                     patterns: [
@@ -711,36 +717,10 @@ export default tseslint.config(
         },
     },
 
-    // Allow type-import flexibility in tests, mocks, fixtures, and Storybook stories — they often
-    // use dynamic mock shapes and shouldn't be forced into static `import type` form.
+    // Allow `typeof import(...)` in tests, mocks, fixtures, and Storybook stories, which type
+    // vi.mock factories with it. verbatimModuleSyntax still requires `import type` there.
     {
         files: TEST_AND_STORY_FILES,
-        rules: {
-            '@typescript-eslint/consistent-type-imports': 'off',
-        },
-    },
-
-    // TODO: `@typescript-eslint/consistent-type-imports` cleanup. Each app/<name>/** below has
-    // existing imports missing the `type` keyword and is temporarily exempted so CI can stay green
-    // during the gradual rollout. Run `eslint --fix` per-directory to migrate and remove the entry.
-    {
-        files: [
-            'app/address/**/*.[jt]s?(x)',
-            'app/api/**/*.[jt]s?(x)',
-            'app/block/**/*.[jt]s?(x)',
-            'app/components/**/*.[jt]s?(x)',
-            'app/entities/**/*.[jt]s?(x)',
-            'app/epoch/**/*.[jt]s?(x)',
-            'app/feature-gates/**/*.[jt]s?(x)',
-            'app/features/**/*.[jt]s?(x)',
-            'app/og/**/*.[jt]s?(x)',
-            'app/providers/**/*.[jt]s?(x)',
-            'app/shared/**/*.[jt]s?(x)',
-            'app/tos/**/*.[jt]s?(x)',
-            'app/tx/**/*.[jt]s?(x)',
-            'app/utils/**/*.[jt]s?(x)',
-            'app/validators/**/*.[jt]s?(x)',
-        ],
         rules: {
             '@typescript-eslint/consistent-type-imports': 'off',
         },
@@ -798,7 +778,6 @@ export default tseslint.config(
             'app/components/account/FeatureAccountSection.tsx',
             'app/components/account/MetaplexNFTHeader.tsx',
             'app/components/account/OwnedTokensCard.tsx',
-            'app/components/account/ProgramMultisigCard.tsx',
             'app/components/account/RewardsCard.tsx',
             'app/components/account/TokenAccountSection.tsx',
             'app/components/account/TokenExtensionsSection.tsx',
@@ -818,7 +797,6 @@ export default tseslint.config(
             'app/components/inspector/AccountsCard.tsx',
             'app/components/inspector/AddressTableLookupsCard.tsx',
             'app/components/inspector/AddressWithContext.tsx',
-            'app/components/instruction/token/TokenDetailsCard.tsx',
             'app/components/shared/StatusBadge.tsx',
             'app/components/shared/account/ProgramHeader.tsx',
             'app/components/shared/ui/autocomplete.tsx',
@@ -827,7 +805,6 @@ export default tseslint.config(
             'app/providers/accounts/rewards.tsx',
             'app/providers/compressed-nft.tsx',
             'app/providers/epoch.tsx',
-            'app/providers/squadsMultisig.tsx',
             'app/providers/stats/solanaClusterStats.tsx',
             'app/providers/stats/solanaPerformanceInfo.tsx',
             'app/providers/transactions/index.tsx',
@@ -848,7 +825,6 @@ export default tseslint.config(
             'app/shared/ui/navigation-tabs/ui/NavigationTabLink.tsx',
 
             // app/entities (FSD entities)
-            'app/entities/compute-unit/lib/compute-units-schedule.ts',
             'app/entities/digital-asset/api.ts',
             'app/entities/domain/api/fetch-ans-domains.ts',
             'app/entities/domain/api/resolve-domain.ts',
@@ -861,8 +837,6 @@ export default tseslint.config(
             'app/entities/idl/model/idl-version.ts',
             'app/entities/idl/model/use-format-codama-idl.ts',
             'app/entities/nft/lib/is-metaplex-nft.ts',
-            'app/entities/token-info/model/token-info-batch-provider.tsx',
-            'app/entities/token-info/model/use-token-info.ts',
             'app/entities/token-price/lib/parse-usd.ts',
             'app/entities/token-price/model/use-token-price.ts',
 
@@ -906,21 +880,6 @@ export default tseslint.config(
             'app/features/receipt/__e2e__/receipt.e2e.ts',
             'app/features/receipt/lib/generate-receipt-csv.ts',
             'app/features/receipt/lib/use-primary-domain.ts',
-            'app/features/receipt/mocks/custom-fee-payer.ts',
-            'app/features/receipt/mocks/jito-only-transfer.ts',
-            'app/features/receipt/mocks/mixed-mint-transfers.ts',
-            'app/features/receipt/mocks/multiple-transfers.ts',
-            'app/features/receipt/mocks/no-transfers.ts',
-            'app/features/receipt/mocks/single-transfer.ts',
-            'app/features/receipt/mocks/token-2022-transfer.ts',
-            'app/features/receipt/mocks/token-2022-transfer2.ts',
-            'app/features/receipt/mocks/usdc-checked-transfer.ts',
-            'app/features/receipt/mocks/usdc-fp-precision-transfers.ts',
-            'app/features/receipt/mocks/usdc-jito-transfer.ts',
-            'app/features/receipt/mocks/usdc-multiple-transfers.ts',
-            'app/features/receipt/mocks/usdc-multisig-transfer.ts',
-            'app/features/receipt/mocks/usdc-regular-transfer.ts',
-            'app/features/receipt/mocks/zero-transfer.ts',
             'app/features/receipt/receipt-page.tsx',
             'app/features/receipt/ui/BaseReceiptImage.tsx',
             'app/features/receipt/ui/ViewReceiptButton.tsx',
@@ -933,7 +892,6 @@ export default tseslint.config(
             'app/features/security-txt/ui/utils.ts',
             'app/features/stake/lib/stake-activation-math.ts',
             'app/features/stake/ui/StakeAccountSection.tsx',
-            'app/features/token-verification-badge/model/use-jupiter.ts',
             'app/features/token-verification-badge/model/use-rugcheck.ts',
             'app/features/token-verification-badge/ui/VerificationIcon.tsx',
             'app/features/transaction-history/ui/TransactionHistoryCard.tsx',
@@ -971,7 +929,6 @@ export default tseslint.config(
 
             // app/providers (pre-FSD legacy)
             'app/providers/accounts/index.tsx',
-            'app/providers/squadsMultisig.tsx',
 
             // app/utils (pre-FSD legacy)
             'app/utils/anchor.tsx',

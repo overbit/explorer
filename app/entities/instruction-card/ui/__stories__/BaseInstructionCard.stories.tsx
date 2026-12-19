@@ -1,11 +1,5 @@
 import { type ParsedInstruction, PublicKey, TransactionInstruction } from '@solana/web3.js';
-import {
-    nextjsParameters,
-    withCluster,
-    withClusterAndAccounts,
-    withScrollAnchor,
-    withTokenInfoBatch,
-} from '@storybook-config/decorators';
+import { withCluster, withClusterAndAccounts, withScrollAnchor } from '@storybook-config/decorators';
 import type { Meta, StoryObj } from '@storybook-config/types';
 import { expect, within } from 'storybook/test';
 
@@ -19,8 +13,7 @@ import { InstructionFieldRows } from '../InstructionFields';
 const meta = {
     args: { collapsible: false, rawSource: { kind: 'none' }, result: { err: null }, validateProgram: false },
     component: BaseInstructionCard,
-    decorators: [withCluster, withScrollAnchor, withTokenInfoBatch],
-    parameters: nextjsParameters,
+    decorators: [withCluster, withScrollAnchor],
     tags: ['autodocs', 'test'],
     title: 'Entities/Instruction Card/BaseInstructionCard',
 } satisfies Meta<typeof BaseInstructionCard>;
@@ -167,5 +160,7 @@ function lineCount(element: HTMLElement): number {
 function firstLine(element: HTMLElement): DOMRect {
     const range = document.createRange();
     range.selectNodeContents(element);
-    return range.getClientRects()[0];
+    const rect = range.getClientRects()[0];
+    if (!rect) throw new Error('Element has no client rects');
+    return rect;
 }

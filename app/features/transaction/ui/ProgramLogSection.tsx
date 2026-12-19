@@ -1,17 +1,18 @@
 import { TableCardBody } from '@components/common/TableCardBody';
 import { CollapsibleSection } from '@components/shared/ui/collapsible-section';
 import { cn } from '@components/shared/utils';
-import { parseProgramLogs, ProgramLogs, toInstructionLogRows } from '@entities/program-logs';
+import { parseProgramLogs, ProgramLogs } from '@entities/program-logs';
+import { useInstructionLogRows } from '@entities/program-logs/client';
 import { useTransactionInstructionNames } from '@entities/transaction-data/client';
-import { useCluster } from '@providers/cluster';
 import { useTransactionDetails } from '@providers/transactions';
-import { SignatureProps } from '@utils/index';
+import type { SignatureProps } from '@utils/index';
 import { getTransactionInstructionError } from '@utils/program-err';
 import React from 'react';
 
 import { Button } from '@/app/components/shared/ui/button';
-import { BaseCardBody } from '@/app/shared/ui/Card';
 import { BaseTable } from '@/app/shared/ui/Table';
+
+import { shouldShowProgramLogs } from '../lib/should-show-program-logs';
 
 type ChipProps = React.ButtonHTMLAttributes<HTMLButtonElement> & { active?: boolean };
 export function Chip({ children, className, active, ...props }: ChipProps) {
@@ -29,7 +30,6 @@ export function Chip({ children, className, active, ...props }: ChipProps) {
 
 export function ProgramLogSection({ signature }: SignatureProps) {
     const [showRaw, setShowRaw] = React.useState(false);
-    const { cluster } = useCluster();
     const details = useTransactionDetails(signature);
 
     const transactionWithMeta = details?.data?.transactionWithMeta;
@@ -37,19 +37,15 @@ export function ProgramLogSection({ signature }: SignatureProps) {
 
     const instructions = useTransactionInstructionNames(transactionWithMeta);
 
-    const logRows = React.useMemo(
-        () =>
-            logMessages &&
-            toInstructionLogRows({
-                cluster,
-                error: getTransactionInstructionError(transactionWithMeta?.meta?.err),
-                instructions,
-                logs: parseProgramLogs(logMessages),
-            }),
-        [cluster, instructions, logMessages, transactionWithMeta],
+    const logs = React.useMemo(() => logMessages && parseProgramLogs(logMessages), [logMessages]);
+    const error = React.useMemo(
+        () => getTransactionInstructionError(transactionWithMeta?.meta?.err),
+        [transactionWithMeta],
     );
+    const logRows = useInstructionLogRows({ error, instructions, logs });
 
     if (!transactionWithMeta) return null;
+    if (!logRows || !logMessages || !shouldShowProgramLogs(transactionWithMeta.meta)) return null;
 
     const chips = (
         <>
@@ -69,14 +65,10 @@ export function ProgramLogSection({ signature }: SignatureProps) {
             sectionClassName="xxl:!gap-0"
             titleClassName="xxl:sticky xxl:top-0 xxl:z-10 xxl:bg-[var(--background)] xxl:pb-3"
         >
-            {logRows && logMessages ? (
-                showRaw ? (
-                    <RawProgramLogs raw={logMessages} />
-                ) : (
-                    <ProgramLogs rows={logRows} instructions={instructions} />
-                )
+            {showRaw ? (
+                <RawProgramLogs raw={logMessages} />
             ) : (
-                <BaseCardBody className="text-sm text-muted">Logs not supported for this transaction</BaseCardBody>
+                <ProgramLogs rows={logRows} instructions={instructions} />
             )}
         </CollapsibleSection>
     );

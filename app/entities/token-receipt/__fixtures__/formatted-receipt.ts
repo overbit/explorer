@@ -1,4 +1,4 @@
-import type { FormattedReceipt } from '../types';
+import type { FormattedReceipt, FormattedReceiptToken } from '../types';
 
 export function buildFormattedReceipt(overrides: Partial<FormattedReceipt> = {}): FormattedReceipt {
     return {
@@ -9,7 +9,18 @@ export function buildFormattedReceipt(overrides: Partial<FormattedReceipt> = {})
         network: 'mainnet-beta',
         receiver: { address: 'ReceiverAddr2222222222222222222222222222222', truncated: 'Recv...2222' },
         sender: { address: 'SenderAddr111111111111111111111111111111111', truncated: 'Send...1111' },
-        total: { formatted: '1.0', raw: 1000000000, unit: 'SOL' },
+        total: { baseUnits: '1000000000', formatted: '1.0', raw: 1000000000, unit: 'SOL' },
+        ...overrides,
+    };
+}
+
+export function buildFormattedTokenReceipt(overrides: Partial<FormattedReceiptToken> = {}): FormattedReceiptToken {
+    return {
+        ...buildFormattedReceipt(),
+        kind: 'token',
+        mint: '4zMMC9srt5Ri5X14GAgXhaHii3GnPAEERYPJgZJDncDU',
+        symbol: 'USDC',
+        total: { baseUnits: '143250000', formatted: '143.25', raw: 143.25, unit: 'USDC' },
         ...overrides,
     };
 }
